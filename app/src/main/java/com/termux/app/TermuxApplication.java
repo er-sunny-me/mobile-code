@@ -74,6 +74,14 @@ public class TermuxApplication extends Application {
 
         if (isTermuxFilesDirectoryAccessible) {
             TermuxShellEnvironment.writeEnvironmentToFile(this);
+            com.termux.app.assistant.AssistantBridgeServer.ensureStarted(this);
+            new Thread(() -> {
+                try {
+                    com.termux.app.terminal.CLIAgentManager.ensureAgentCliToolInstalled();
+                    new com.termux.app.assistant.PersonalAssistantManager(context).ensureAssistCliInstalled();
+                } catch (Exception ignored) {
+                }
+            }, "init-agent-cli-tools").start();
         }
     }
 

@@ -557,6 +557,8 @@ public final class AndroidBuildConfig {
         String buildSection = buildAgentContextSection(prefixPath, buildMode, localToolchainReady, cloudSummary);
         boolean playwrightReady = BrowserAutomationConfig.isPlaywrightReady(prefixPath);
         String browserSection = BrowserAutomationConfig.buildBrowserAgentContextSection(playwrightReady);
+        String agentSetupSection = com.termux.app.terminal.CLIAgentManager.buildAgentSetupContextSection();
+        String dualMachineSection = com.termux.app.terminal.CLIAgentManager.buildDualMachineContextSection();
         for (String fileName : new String[]{"GEMINI.md", "AGENTS.md", "CLAUDE.md"}) {
             File target = new File(workspace, fileName);
             try {
@@ -567,6 +569,16 @@ public final class AndroidBuildConfig {
                         BrowserAutomationConfig.CONTEXT_START,
                         BrowserAutomationConfig.CONTEXT_END,
                         browserSection);
+                updated = upsertMarkedSection(
+                        updated,
+                        com.termux.app.terminal.CLIAgentManager.AGENT_SETUP_CONTEXT_START,
+                        com.termux.app.terminal.CLIAgentManager.AGENT_SETUP_CONTEXT_END,
+                        agentSetupSection);
+                updated = upsertMarkedSection(
+                        updated,
+                        com.termux.app.terminal.CLIAgentManager.DUAL_MACHINE_CONTEXT_START,
+                        com.termux.app.terminal.CLIAgentManager.DUAL_MACHINE_CONTEXT_END,
+                        dualMachineSection);
                 if (!updated.equals(existing)) {
                     writeText(target, updated);
                 }

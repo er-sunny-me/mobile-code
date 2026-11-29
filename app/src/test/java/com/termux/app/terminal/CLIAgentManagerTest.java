@@ -713,4 +713,114 @@ public class CLIAgentManagerTest {
         assertEquals(null, CLIAgentManager.extractSessionFlagArg(
                 "opencode attach http://127.0.0.1:4096"));
     }
+
+    @Test
+    public void customAgentInferBinaryNameHandlesCommonLaunchForms() {
+        assertEquals("gemini", CLIAgentManager.inferBinaryName("gemini"));
+        assertEquals("aider", CLIAgentManager.inferBinaryName("aider --dark-mode --model gpt-4o"));
+        assertEquals("qwen", CLIAgentManager.inferBinaryName("export FOOBAR=1 && /usr/local/bin/qwen --chat"));
+        assertEquals("", CLIAgentManager.inferBinaryName("npx -y @google/gemini-cli"));
+        assertEquals("", CLIAgentManager.inferBinaryName(""));
+    }
+
+    @Test
+    public void prepareCustomInstallCommandSupportsCurlNpmSudoNpmAndBrew() {
+        String sudoNpm = CLIAgentManager.prepareCustomInstallCommand("sudo npm install -g @google/gemini-cli");
+        assertTrue(sudoNpm.contains("sudo()"));
+        assertTrue(sudoNpm.contains("nodejs npm"));
+        assertTrue(sudoNpm.contains("sudo npm install -g @google/gemini-cli"));
+
+        String curlInstall = CLIAgentManager.prepareCustomInstallCommand("curl -fsSL https://example.com/install.sh | bash");
+        assertTrue(curlInstall.contains("curl ca-certificates"));
+        assertTrue(curlInstall.contains("curl -fsSL https://example.com/install.sh | bash"));
+
+        String brewInstall = CLIAgentManager.prepareCustomInstallCommand("brew install aider");
+        assertTrue(brewInstall.contains("linuxbrew"));
+        assertTrue(brewInstall.contains("brew install aider"));
+    }
+
+    @Test
+    public void customAgentsJsonSerializationRoundTripPreservesFields() {
+        java.util.List<CLIAgentManager.CLIAgent> input = java.util.Collections.singletonList(
+                new CLIAgentManager.CLIAgent(
+                        "custom_gemini_cli",
+                        "Gemini CLI",
+                        "Google Gemini terminal agent",
+                        "gemini",
+                        "sudo npm install -g @google/gemini-cli",
+                        "gemini",
+                        "",
+                        "🤖",
+                        true
+                )
+        );
+        String json = CLIAgentManager.serializeCustomAgents(input);
+        java.util.List<CLIAgentManager.CLIAgent> parsed = CLIAgentManager.parseCustomAgents(json);
+        assertEquals(1, parsed.size());
+        CLIAgentManager.CLIAgent item = parsed.get(0);
+        assertEquals("custom_gemini_cli", item.id);
+        assertEquals("Gemini CLI", item.name);
+        assertEquals("gemini", item.binaryName);
+        assertEquals("sudo npm install -g @google/gemini-cli", item.installCommand);
+        assertEquals("gemini", item.runCommandTemplate);
+        assertTrue(item.isCustomAgent);
+    }
+
+    @Test
+    public void agentCliScriptAndContextSectionEnableCrossAgentSetup() {
+        String script = CLIAgentManager.buildAgentCliScript();
+        assertTrue(script.contains("#!/usr/bin/env bash"));
+        assertTrue(script.contains("custom_agents.json"));
+        assertTrue(script.contains("register|install"));
+        assertTrue(script.contains("sudo()"));
+
+        String context = CLIAgentManager.buildAgentSetupContextSection();
+        assertTrue(context.contains(CLIAgentManager.AGENT_SETUP_CONTEXT_START));
+        assertTrue(context.contains("xyzide-agent register"));
+        assertTrue(context.contains("xyzide-agent install"));
+        assertTrue(CLIAgentManager.shellPrelude().contains("xyzide-agent"));
+    }
+
+    @Test
+    public void mergeCustomAgentListsMergesHostAndContainerMirrorsById() {
+        CLIAgentManager.CLIAgent hostOnly = new CLIAgentManager.CLIAgent(
+                "custom_a", "Agent A", "desc", "agenta", "npm i -g agenta", "agenta", "", "🤖", true);
+        CLIAgentManager.CLIAgent containerOld = new CLIAgentManager.CLIAgent(
+                "custom_freebuff_cli", "Freebuff Old", "desc", "freebuff", "", "freebuff", "", "🤖", true);
+        CLIAgentManager.CLIAgent containerNew = new CLIAgentManager.CLIAgent(
+                "custom_freebuff_cli", "Freebuff CLI", "desc", "freebuff", "npm i -g freebuff", "freebuff", "", "🤖", true);
+        CLIAgentManager.CLIAgent leakedAssistant = new CLIAgentManager.CLIAgent(
+                "custom_assistant_openclaw", "OpenClaw", "desc", "openclaw", "", "openclaw", "", "🦞", true);
+
+        java.util.List<CLIAgentManager.CLIAgent> merged = CLIAgentManager.mergeCustomAgentLists(
+                java.util.Arrays.asList(
+                        java.util.Arrays.asList(hostOnly, containerOld, leakedAssistant),
+                        java.util.Collections.singletonList(containerNew)
+                ));
+        assertTrue(merged.size() == 2);
+        assertEquals("custom_a", merged.get(0).id);
+        assertEquals("custom_freebuff_cli", merged.get(1).id);
+        assertEquals("Freebuff CLI", merged.get(1).name);
+        assertTrue(CLIAgentManager.getCandidateCustomAgentFiles().contains(CLIAgentManager.getSharedCustomAgentsFile()));
+
+        String nodPrep = CLIAgentManager.prepareCustomInstallCommand(
+                "git clone https://github.com/n8n-io/nod.git && pnpm install");
+        assertTrue(nodPrep.contains("apt-get install -y git"));
+        assertTrue(nodPrep.contains("pacman -Sy --noconfirm git"));
+        assertTrue(nodPrep.contains("apt-get install -y nodejs npm"));
+        assertTrue(java.util.Arrays.asList(CLIAgentManager.WORKSHOP_DISTRO_CHOICES).contains("archlinux"));
+        assertTrue(CLIAgentManager.buildAgentCliScript().contains("select|enable|disable"));
+        assertTrue(CLIAgentManager.buildAgentSetupContextSection().contains("xyzide-assist"));
+        assertTrue(CLIAgentManager.shellPrelude().contains("xyzide-assist"));
+        assertTrue(CLIAgentManager.shellPrelude().contains(".hermes/bin"));
+        assertTrue(CLIAgentManager.shellPrelude().contains(".cargo/bin"));
+        assertTrue(CLIAgentManager.shellPrelude().contains("XYZIDE_DUAL_MACHINE=1"));
+
+        String dual = CLIAgentManager.buildDualMachineContextSection();
+        assertTrue(dual.contains(CLIAgentManager.DUAL_MACHINE_CONTEXT_START));
+        assertTrue(dual.contains("Virtual Linux"));
+        assertTrue(dual.contains("Host Android Phone"));
+        assertTrue(dual.contains("xyzide-assist launch-app"));
+        assertTrue(dual.contains("xyzide-assist bg run"));
+    }
 }

@@ -1,7 +1,20 @@
 <PreferenceScreen xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <com.termux.app.preferences.AIKeysPreference
-        app:key="ai_settings_keys" />
+    <PreferenceCategory app:title="Personal AI Assistant">
+        <Preference
+            app:key="personal_assistant"
+            app:icon="@drawable/ic_assistant_bot"
+            app:title="Personal AI Assistant"
+            app:summary="OpenClaw, Hermes, Nod, Rakazo, OpenMausBot, OpenHuman &amp; Permission Manager"
+            app:layout="@layout/preference_vsc_item"/>
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Coding Agents">
+        <com.termux.app.preferences.AIKeysPreference
+            app:key="ai_settings_keys" />
+    </PreferenceCategory>
+
+    <PreferenceCategory app:title="Build, Browser &amp; Environment">
 
     <com.termux.app.preferences.AndroidBuildPreference
         app:key="android_build_settings" />
@@ -11,6 +24,7 @@
 
     <Preference
         app:key="termux"
+        app:icon="@drawable/ic_terminal"
         app:title="@string/termux_preferences_title"
         app:summary="@string/termux_preferences_summary"
         app:layout="@layout/preference_vsc_item"
@@ -18,12 +32,14 @@
 
     <Preference
         app:key="sync_workshop"
+        app:icon="@drawable/ic_config"
         app:title="@string/sync_workshop_title"
         app:summary="@string/sync_workshop_summary"
         app:layout="@layout/preference_vsc_item"/>
 
     <Preference
         app:key="setup_wizard"
+        app:icon="@drawable/ic_linux_distro"
         app:title="@string/setup_wizard_title"
         app:summary="@string/setup_wizard_summary"
         app:layout="@layout/preference_vsc_item"/>
@@ -79,10 +95,11 @@
         app:layout="@layout/preference_vsc_item"
         app:persistent="false"/>
 
-    <Preference
-        app:key="donate"
-        app:title="@string/donate_preference_title"
-        app:persistent="false"
-        app:isPreferenceVisible="false"/>
+        <Preference
+            app:key="donate"
+            app:title="@string/donate_preference_title"
+            app:persistent="false"
+            app:isPreferenceVisible="false"/>
+    </PreferenceCategory>
 
 </PreferenceScreen>

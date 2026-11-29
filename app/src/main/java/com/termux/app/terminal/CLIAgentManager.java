@@ -68,15 +68,22 @@ public class CLIAgentManager {
          */
         public final String guiPromptTemplate;
         public final String iconEmoji;
+        public final boolean isCustomAgent;
 
         public CLIAgent(String id, String name, String description, String binaryName,
                         String installCommand, String runCommandTemplate, String iconEmoji) {
-            this(id, name, description, binaryName, installCommand, runCommandTemplate, "", iconEmoji);
+            this(id, name, description, binaryName, installCommand, runCommandTemplate, "", iconEmoji, false);
         }
 
         public CLIAgent(String id, String name, String description, String binaryName,
                         String installCommand, String runCommandTemplate,
                         String guiPromptTemplate, String iconEmoji) {
+            this(id, name, description, binaryName, installCommand, runCommandTemplate, guiPromptTemplate, iconEmoji, false);
+        }
+
+        public CLIAgent(String id, String name, String description, String binaryName,
+                        String installCommand, String runCommandTemplate,
+                        String guiPromptTemplate, String iconEmoji, boolean isCustomAgent) {
             this.id = id;
             this.name = name;
             this.description = description;
@@ -85,6 +92,7 @@ public class CLIAgentManager {
             this.runCommandTemplate = runCommandTemplate;
             this.guiPromptTemplate = guiPromptTemplate == null ? "" : guiPromptTemplate;
             this.iconEmoji = iconEmoji;
+            this.isCustomAgent = isCustomAgent;
         }
     }
 
@@ -183,8 +191,9 @@ public class CLIAgentManager {
     };
 
     public boolean isAgentEnabled(String agentId) {
-        // By default, agents are enabled
-        return prefs.getBoolean("agent_enabled_" + agentId, true);
+        syncAgentStateOverridesFromDisk();
+        // No agent is enabled by default until installed or explicitly enabled by the user.
+        return prefs.getBoolean("agent_enabled_" + agentId, false);
     }
 
     public void setAgentEnabled(String agentId, boolean enabled) {
@@ -194,6 +203,7 @@ public class CLIAgentManager {
     public CLIAgentManager(Context context) {
         this.context = context;
         this.prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        ensureAgentCliToolInstalled();
     }
 
     /**
@@ -210,16 +220,20 @@ public class CLIAgentManager {
         java.util.Map<String, FoundBinary> detailed = probeDetailed();
         boolean workshop = isWorkshopAvailable();
         List<AgentStatus> statuses = new ArrayList<>();
-        for (CLIAgent agent : AGENTS) {
+        for (CLIAgent agent : getAllAgents()) {
             if (agent.id.equals("custom")) {
                 statuses.add(new AgentStatus(agent, true, false, null));
                 continue;
             }
-            FoundBinary found = agent.binaryName == null ? null : detailed.get(agent.binaryName);
+            FoundBinary found = (agent.binaryName == null || agent.binaryName.isEmpty())
+                    ? null : detailed.get(agent.binaryName);
             boolean inRunEnv = found != null && (workshop ? found.inWorkshop : found.inTermux);
             boolean elsewhere = found != null && (workshop
                     ? (found.inTermux && !found.inWorkshop)
                     : (found.inWorkshop && !found.inTermux));
+            if (inRunEnv && !prefs.contains("agent_enabled_" + agent.id)) {
+                setAgentEnabled(agent.id, true);
+            }
             statuses.add(new AgentStatus(agent, inRunEnv, elsewhere,
                     found == null ? null : found.path));
         }
@@ -230,8 +244,78 @@ public class CLIAgentManager {
     public boolean isAgentInstalled(CLIAgent agent) {
         if (agent.binaryName == null || agent.binaryName.isEmpty()) return false;
         FoundBinary found = probeDetailed().get(agent.binaryName);
-        if (found == null) return false;
-        return isWorkshopAvailable() ? found.inWorkshop : found.inTermux;
+        if (found != null) {
+            return isWorkshopAvailable() ? found.inWorkshop : found.inTermux;
+        }
+        return isBinaryInstalledInRunEnv(agent.binaryName);
+    }
+
+    /**
+     * Check whether an arbitrary CLI binary (e.g. a Personal AI Assistant engine like
+     * {@code openclaw}, {@code hermes}, {@code nod}, {@code rakazo}, {@code openmausbot},
+     * {@code openhuman}, or a custom binary) exists in the active run environment
+     * (installed PRoot workshop rootfs when present, otherwise native Termux).
+     */
+    public boolean isBinaryInstalledInRunEnv(String binaryName) {
+        if (binaryName == null || binaryName.trim().isEmpty()) return false;
+        String cleanBin = binaryName.trim();
+        java.util.Set<String> installed = probeBinariesInRunEnv(java.util.Collections.singletonList(cleanBin));
+        return installed.contains(cleanBin);
+    }
+
+    /**
+     * Batch-check whether any of {@code binaryNames} exist in the active run environment
+     * (one fast filesystem pass + at most one shell probe for missing names).
+     */
+    public java.util.Set<String> probeBinariesInRunEnv(List<String> binaryNames) {
+        java.util.Set<String> result = new java.util.HashSet<>();
+        if (binaryNames == null || binaryNames.isEmpty()) return result;
+
+        java.util.List<CLIAgent> probeAgents = new ArrayList<>();
+        java.util.LinkedHashSet<String> cleanSet = new java.util.LinkedHashSet<>();
+        for (String raw : binaryNames) {
+            if (raw == null) continue;
+            String b = raw.trim();
+            if (!b.isEmpty() && cleanSet.add(b)) {
+                probeAgents.add(new CLIAgent(b, b, "", b, "", b, "", "🤖", true));
+            }
+        }
+        if (cleanSet.isEmpty()) return result;
+
+        java.util.Map<String, FoundBinary> direct = new java.util.HashMap<>();
+        probeFilesystemDirectly(direct, probeAgents);
+        boolean workshop = isWorkshopAvailable();
+        StringBuilder remaining = new StringBuilder();
+        for (String b : cleanSet) {
+            FoundBinary fsFound = direct.get(b);
+            if (fsFound != null && (workshop ? fsFound.inWorkshop : fsFound.inTermux)) {
+                result.add(b);
+            } else if (b.matches("[A-Za-z0-9._+-]+")) {
+                if (remaining.length() > 0) remaining.append(' ');
+                remaining.append(b);
+            }
+        }
+        if (remaining.length() == 0) return result;
+
+        String script = buildProbeScript(remaining.toString());
+        java.util.Map<String, FoundBinary> shellFound = new java.util.HashMap<>();
+        if (workshop) {
+            String installed = installedWorkshopDistro();
+            String wrapped = wrapForWorkshop(script,
+                    installed != null ? installed : getWorkshopDistro(context));
+            parseProbeOutput(runProbeScript(wrapped), true, shellFound);
+            for (String b : cleanSet) {
+                FoundBinary sb = shellFound.get(b);
+                if (sb != null && sb.inWorkshop) result.add(b);
+            }
+        } else {
+            parseProbeOutput(runProbeScript(script), false, shellFound);
+            for (String b : cleanSet) {
+                FoundBinary sb = shellFound.get(b);
+                if (sb != null && sb.inTermux) result.add(b);
+            }
+        }
+        return result;
     }
 
     /** True when the binary exists only in the environment agents do NOT run in. */
@@ -256,16 +340,26 @@ public class CLIAgentManager {
 
     /** Shell script printing one {@code binary=path} line per detected agent binary. */
     static String buildProbeScript(String names) {
-        String binDirs = "\"$HOME/.local/bin\" \"$HOME/.opencode/bin\" \"$HOME/.grok/bin\""
+        String binDirs = "\"$HOME/.local/bin\" \"$HOME/.hermes/bin\" \"$HOME/.openclaw/bin\" \"$HOME/.cargo/bin\""
+                + " \"$HOME/.opencode/bin\" \"$HOME/.grok/bin\""
+                + " \"$HOME/.npm-global/bin\" \"/home/linuxbrew/.linuxbrew/bin\" \"$HOME/.linuxbrew/bin\""
+                + " \"/usr/local/bin\" \"/usr/bin\""
                 + " \"" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.local/bin\""
+                + " \"" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.hermes/bin\""
+                + " \"" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.openclaw/bin\""
+                + " \"" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.cargo/bin\""
                 + " \"" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.opencode/bin\""
                 + " \"" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.grok/bin\""
-                + " \"/root/.local/bin\" \"/root/.opencode/bin\" \"/root/.grok/bin\"";
-        return "export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.grok/bin"
+                + " \"" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.npm-global/bin\""
+                + " \"/root/.local/bin\" \"/root/.hermes/bin\" \"/root/.openclaw/bin\" \"/root/.cargo/bin\""
+                + " \"/root/.opencode/bin\" \"/root/.grok/bin\" \"/root/.npm-global/bin\" \"/root/.linuxbrew/bin\"";
+        return "export PATH=\"$HOME/.local/bin:$HOME/.hermes/bin:$HOME/.openclaw/bin:$HOME/.cargo/bin:$HOME/.opencode/bin:$HOME/.grok/bin:$HOME/.npm-global/bin"
+                + ":/home/linuxbrew/.linuxbrew/bin:$HOME/.linuxbrew/bin:/usr/local/bin"
                 + ":" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.local/bin"
                 + ":" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.opencode/bin"
                 + ":" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.grok/bin"
-                + ":/root/.local/bin:/root/.opencode/bin:/root/.grok/bin:$PATH\" 2>/dev/null || true;"
+                + ":" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.npm-global/bin"
+                + ":/root/.local/bin:/root/.hermes/bin:/root/.openclaw/bin:/root/.cargo/bin:/root/.opencode/bin:/root/.grok/bin:/root/.npm-global/bin:/root/.linuxbrew/bin:$PATH\" 2>/dev/null || true;"
                 + " for b in " + names + "; do"
                 + " p=$(command -v \"$b\" 2>/dev/null);"
                 + " if [ -n \"$p\" ]; then echo \"$b=$p\"; continue; fi;"
@@ -306,18 +400,33 @@ public class CLIAgentManager {
      * This is instant (no subshell fork/exec) and resilient against missing environment variables.
      */
     static void probeFilesystemDirectly(java.util.Map<String, FoundBinary> into) {
+        probeFilesystemDirectly(into, Arrays.asList(AGENTS));
+    }
+
+    static void probeFilesystemDirectly(java.util.Map<String, FoundBinary> into, List<CLIAgent> agents) {
+        if (agents == null) return;
         String[] workshopSubdirs = {
             "root/.local/bin",
+            "root/.hermes/bin",
+            "root/.openclaw/bin",
+            "root/.cargo/bin",
             "root/.opencode/bin",
             "root/.grok/bin",
+            "root/.npm-global/bin",
+            "root/.linuxbrew/bin",
+            "home/linuxbrew/.linuxbrew/bin",
             "usr/local/bin",
             "usr/bin",
             "bin"
         };
         String[] termuxDirs = {
             TermuxConstants.TERMUX_HOME_DIR_PATH + "/.local/bin",
+            TermuxConstants.TERMUX_HOME_DIR_PATH + "/.hermes/bin",
+            TermuxConstants.TERMUX_HOME_DIR_PATH + "/.openclaw/bin",
+            TermuxConstants.TERMUX_HOME_DIR_PATH + "/.cargo/bin",
             TermuxConstants.TERMUX_HOME_DIR_PATH + "/.opencode/bin",
             TermuxConstants.TERMUX_HOME_DIR_PATH + "/.grok/bin",
+            TermuxConstants.TERMUX_HOME_DIR_PATH + "/.npm-global/bin",
             TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH,
             TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/bin"
         };
@@ -331,7 +440,7 @@ public class CLIAgentManager {
             for (String rootfsPath : rootfsCandidates) {
                 File rootfsDir = new File(rootfsPath);
                 if (!rootfsDir.isDirectory()) continue;
-                for (CLIAgent agent : AGENTS) {
+                for (CLIAgent agent : agents) {
                     if (agent.binaryName == null || agent.binaryName.isEmpty()) continue;
                     for (String subdir : workshopSubdirs) {
                         File binaryFile = new File(rootfsDir, subdir + "/" + agent.binaryName);
@@ -353,7 +462,7 @@ public class CLIAgentManager {
         }
 
         // 2. Check native Termux paths
-        for (CLIAgent agent : AGENTS) {
+        for (CLIAgent agent : agents) {
             if (agent.binaryName == null || agent.binaryName.isEmpty()) continue;
             for (String dir : termuxDirs) {
                 File binaryFile = new File(dir, agent.binaryName);
@@ -392,12 +501,13 @@ public class CLIAgentManager {
             return probeCache;
         }
 
+        List<CLIAgent> allAgents = getAllAgents();
         java.util.Map<String, FoundBinary> found = new java.util.HashMap<>();
         // Fast direct filesystem probe first
-        probeFilesystemDirectly(found);
+        probeFilesystemDirectly(found, allAgents);
 
         StringBuilder names = new StringBuilder();
-        for (CLIAgent agent : AGENTS) {
+        for (CLIAgent agent : allAgents) {
             if (agent.binaryName == null || agent.binaryName.isEmpty()) continue;
             if (names.length() > 0) names.append(' ');
             names.append(agent.binaryName);
@@ -499,7 +609,7 @@ public class CLIAgentManager {
     // ------------------------------------------------------------------
 
     /** Distros the setup wizard offers. Ubuntu is bundled in the APK. */
-    public static final String[] WORKSHOP_DISTRO_CHOICES = {"ubuntu", "debian", "alpine"};
+    public static final String[] WORKSHOP_DISTRO_CHOICES = {"ubuntu", "debian", "alpine", "archlinux"};
 
     private static final String DEFAULT_WORKSHOP_DISTRO = "ubuntu";
     private static final String PREFS_WORKSHOP = "ZeroCodePrefs";
@@ -578,7 +688,8 @@ public class CLIAgentManager {
      * <p>Uses proot-distro's documented {@code login <distro> -- <command>} form.</p>
      */
     public static String wrapForWorkshop(String command) {
-        return wrapForWorkshop(command, DEFAULT_WORKSHOP_DISTRO);
+        String installed = installedWorkshopDistro();
+        return wrapForWorkshop(command, installed != null ? installed : DEFAULT_WORKSHOP_DISTRO);
     }
 
     /** Variant that logs into an explicit distro (the user's setup choice). */
@@ -1789,6 +1900,8 @@ public class CLIAgentManager {
                 + "  done\n"
                 + "fi\n"
                 + "exit 0\n";
+        String hostAgentTool = TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/xyzide-agent";
+        String hostAssistTool = TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/xyzide-assist";
         // TERMUX_PKG_NO_MIRROR_SELECT (exported below): keep pkg on the bootstrap
         // default Cloudflare mirror instead of its test-everything weighted
         // lottery, which picked a slow, stale Chinese mirror on a real device.
@@ -1796,11 +1909,16 @@ public class CLIAgentManager {
         // same transaction or an old ncurses-utils pin breaks apt (see wizard).
         return "mkdir -p ~/.local/bin"
             + " && { grep -q 'Xyz.IDE xdg-open shim v2' ~/.local/bin/xdg-open 2>/dev/null || { printf '%b' '" + shimBody.replace("'", "'\\''").replace("\n", "\\n") + "' > ~/.local/bin/xdg-open && chmod +x ~/.local/bin/xdg-open; }; }"
-            + " && export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:$HOME/.grok/bin:"
-            + termuxHomeBin + "/.local/bin:" + termuxHomeBin + "/.opencode/bin:"
-            + termuxHomeBin + "/.grok/bin:/root/.local/bin:/root/.opencode/bin:/root/.grok/bin:$PATH\""
+            + " && { [ -x ~/.local/bin/xyzide-agent ] || { [ -f \"" + hostAgentTool + "\" ] && cp \"" + hostAgentTool + "\" ~/.local/bin/xyzide-agent && chmod +x ~/.local/bin/xyzide-agent; } || true; }"
+            + " && { { [ -f \"" + hostAssistTool + "\" ] && { [ ! -x ~/.local/bin/xyzide-assist ] || [ \"" + hostAssistTool + "\" -nt ~/.local/bin/xyzide-assist ]; } && cp \"" + hostAssistTool + "\" ~/.local/bin/xyzide-assist && chmod +x ~/.local/bin/xyzide-assist; } || true; }"
+            + " && if [ -n \"$PROOT_TMP_DIR\" ]; then"
+            + " unset TERMUX_VERSION PREFIX LD_LIBRARY_PATH LD_PRELOAD PYTHONHOME PYTHONPATH;"
+            + " export PATH=\"$HOME/.local/bin:$HOME/.hermes/bin:$HOME/.openclaw/bin:$HOME/.cargo/bin:$HOME/.opencode/bin:$HOME/.grok/bin:$HOME/.npm-global/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.linuxbrew/bin:/root/.local/bin:/root/.hermes/bin:/root/.openclaw/bin:/root/.cargo/bin:/root/.opencode/bin:/root/.grok/bin:/root/.npm-global/bin:/root/.linuxbrew/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\";"
+            + " else export PATH=\"$HOME/.local/bin:$HOME/.hermes/bin:$HOME/.openclaw/bin:$HOME/.cargo/bin:$HOME/.opencode/bin:$HOME/.grok/bin:$HOME/.npm-global/bin:/home/linuxbrew/.linuxbrew/bin:$HOME/.linuxbrew/bin:"
+            + termuxHomeBin + "/.local/bin:" + termuxHomeBin + "/.hermes/bin:" + termuxHomeBin + "/.openclaw/bin:" + termuxHomeBin + "/.cargo/bin:" + termuxHomeBin + "/.opencode/bin:"
+            + termuxHomeBin + "/.grok/bin:" + termuxHomeBin + "/.npm-global/bin:/root/.local/bin:/root/.hermes/bin:/root/.openclaw/bin:/root/.cargo/bin:/root/.opencode/bin:/root/.grok/bin:/root/.npm-global/bin:/root/.linuxbrew/bin:/usr/local/bin:$PATH\"; fi"
             + " && hash -r 2>/dev/null || true"
-            + " && export TERMUX_PKG_NO_MIRROR_SELECT=1"
+            + " && export TERMUX_PKG_NO_MIRROR_SELECT=1 DEBIAN_FRONTEND=noninteractive XYZIDE_DUAL_MACHINE=1 XYZIDE_MACHINE_MOBILE='android' XYZIDE_MACHINE_LINUX='proot-linux'"
             + " && export BROWSER=xdg-open 2>/dev/null || true"
             + " && { [ -f \"" + cert + "\" ] && export SSL_CERT_FILE=\"" + cert + "\" && export NODE_EXTRA_CA_CERTS=\"" + cert + "\" || true; }"
             + " && ";
@@ -1849,6 +1967,10 @@ public class CLIAgentManager {
             return cdWorkspaceShell(workspace) + customCmd;
         }
 
+        if (agent.isCustomAgent && (agent.runCommandTemplate == null || agent.runCommandTemplate.trim().isEmpty())) {
+            return "echo 'No start command configured for " + agent.name.replace("'", "") + ".'";
+        }
+
         String cmd = agent.runCommandTemplate
                 .replace("{prompt}", escapeForDoubleQuotes(prompt))
                 .replace("{workspace}", workspace);
@@ -1879,13 +2001,28 @@ public class CLIAgentManager {
             cmd = anthropicExports() + cmd;
         }
 
-        return cdWorkspaceShell(workspace) + cmd;
+        return cdWorkspaceShell(workspace) + assistBridgeExports() + cmd;
+    }
+
+    private static String assistBridgeExports() {
+        int port = com.termux.app.assistant.AssistantBridgeServer.getActivePort();
+        String tok = com.termux.app.assistant.AssistantBridgeServer.getActiveToken();
+        if (port <= 0 || tok == null || tok.isEmpty()) return "";
+        return "export XYZIDE_ASSIST_URL=" + singleQuote("http://127.0.0.1:" + port)
+                + " XYZIDE_ASSIST_TOKEN=" + singleQuote(tok) + "; ";
     }
 
     private void syncAgentContextDocsForWorkspace(String workspace) {
-        if (workspace == null || workspace.trim().isEmpty() || context == null) return;
+        if (context == null) return;
         try {
-            File dir = new File(workspace);
+            com.termux.app.assistant.AssistantBridgeServer.ensureStarted(context);
+            new com.termux.app.assistant.PersonalAssistantManager(context).ensureAssistCliInstalled();
+        } catch (Exception ignored) {
+        }
+        String targetPath = (workspace == null || workspace.trim().isEmpty())
+                ? TermuxConstants.TERMUX_HOME_DIR_PATH : workspace;
+        try {
+            File dir = new File(targetPath);
             if (!dir.isDirectory()) return;
             com.termux.app.build.AndroidBuildManager bm = new com.termux.app.build.AndroidBuildManager(context);
             com.termux.app.build.AndroidBuildConfig.syncWorkspaceAgentDocs(
@@ -1911,6 +2048,7 @@ public class CLIAgentManager {
      * and optionally continuing/resuming the active session if one exists.
      */
     public String buildGuiPromptCommand(CLIAgent agent, String prompt, String workspace, boolean continueSession) {
+        syncAgentContextDocsForWorkspace(workspace);
         String template = getGuiCommand(agent);
         if (template == null || template.trim().isEmpty()) return null;
 
@@ -2040,7 +2178,7 @@ public class CLIAgentManager {
             cmd = claudeEnv.toString() + anthropicExports() + cmd;
         }
 
-        return cdWorkspaceShell(workspace) + cmd;
+        return cdWorkspaceShell(workspace) + assistBridgeExports() + cmd;
     }
 
     /**
@@ -2169,10 +2307,13 @@ public class CLIAgentManager {
      * to fall back to {@code strict-ssl false}.
      */
     public String buildInstallCommand(CLIAgent agent) {
-        if (agent.installCommand == null || agent.installCommand.isEmpty()) {
+        if (agent == null || agent.installCommand == null || agent.installCommand.trim().isEmpty()) {
             return "echo 'No install command available for this agent.'";
         }
-        return shellPrelude() + agent.installCommand;
+        String install = agent.isCustomAgent
+                ? prepareCustomInstallCommand(agent.installCommand)
+                : agent.installCommand;
+        return shellPrelude() + install;
     }
 
     /**
@@ -2215,7 +2356,7 @@ public class CLIAgentManager {
         if (agent.id.equals("antigravity")) {
             cmd = cmd + " ; echo ''; echo '[Xyz.IDE] If no browser opened, copy the URL above into your phone browser, sign in, and paste the code back here.'";
         }
-        return cdWorkspaceShell(workspace) + cmd;
+        return cdWorkspaceShell(workspace) + assistBridgeExports() + cmd;
     }
 
     /**
@@ -2255,11 +2396,845 @@ public class CLIAgentManager {
      * Get the currently selected agent.
      */
     public CLIAgent getSelectedAgent() {
+        syncAgentStateOverridesFromDisk();
         String selectedId = prefs.getString(KEY_SELECTED_AGENT, "claude_code");
-        for (CLIAgent agent : AGENTS) {
+        for (CLIAgent agent : getAllAgents()) {
             if (agent.id.equals(selectedId)) return agent;
         }
         return AGENTS[0]; // default to Claude Code
+    }
+
+    /**
+     * Find an agent by its ID, searching both built-in and user-created custom agents.
+     */
+    public CLIAgent findAgentById(String id) {
+        if (id == null) return null;
+        for (CLIAgent agent : getAllAgents()) {
+            if (agent.id.equals(id)) return agent;
+        }
+        return null;
+    }
+
+    // ------------------------------------------------------------------
+    // User-created custom AI agents (curl / npm / sudo npm / brew / etc.)
+    // ------------------------------------------------------------------
+
+    private static final String KEY_CUSTOM_AGENTS_JSON = "custom_agents_v1";
+    private static final String KEY_CUSTOM_AGENTS_MTIME = "custom_agents_file_mtime_v1";
+    private static final String KEY_AGENT_STATE_MTIME = "agent_state_override_mtime_v1";
+    private static final String XYZIDE_AGENT_CLI_VERSION = "2";
+
+    public static final String AGENT_SETUP_CONTEXT_START = "<!-- XYZIDE_AGENT_SETUP_START -->";
+    public static final String AGENT_SETUP_CONTEXT_END = "<!-- XYZIDE_AGENT_SETUP_END -->";
+    public static final String DUAL_MACHINE_CONTEXT_START = "<!-- XYZIDE_DUAL_MACHINE_START -->";
+    public static final String DUAL_MACHINE_CONTEXT_END = "<!-- XYZIDE_DUAL_MACHINE_END -->";
+
+    /** Shared registry file readable/writable by both the Android UI and CLI agents inside Termux/PRoot. */
+    public static File getSharedCustomAgentsFile() {
+        return new File(TermuxConstants.TERMUX_HOME_DIR_PATH, ".xyzide/custom_agents.json");
+    }
+
+    /** Ensure the ~/.xyzide directory exists so FileObserver can watch it immediately. */
+    public static File ensureSharedRegistryDirExists() {
+        File dir = getSharedCustomAgentsFile().getParentFile();
+        if (dir != null && !dir.exists()) {
+            dir.mkdirs();
+        }
+        return dir;
+    }
+
+    /**
+     * Collect host + PRoot distro mirror files for {@code ~/.xyzide/<fileName>} so scripts running
+     * inside PRoot (with or without bind-mounted TERMUX_HOME) stay unified with Android UI state.
+     */
+    public static List<File> getCandidateXyzideFiles(String fileName) {
+        List<File> files = new ArrayList<>();
+        File primary = new File(TermuxConstants.TERMUX_HOME_DIR_PATH, ".xyzide/" + fileName);
+        files.add(primary);
+        String abs = primary.getAbsolutePath();
+        String relUnderRoot = abs.startsWith("/") ? abs.substring(1) : abs;
+        for (String distro : WORKSHOP_DISTRO_CHOICES) {
+            for (String rootfsPath : new String[]{containerRootfsPath(distro), legacyRootfsPath(distro)}) {
+                File rootfs = new File(rootfsPath);
+                if (!rootfs.isDirectory()) continue;
+                files.add(new File(rootfs, relUnderRoot));
+                files.add(new File(rootfs, "root/.xyzide/" + fileName));
+            }
+        }
+        return files;
+    }
+
+    /** Return all candidate custom_agents.json paths across host and PRoot distros. */
+    public static List<File> getCandidateCustomAgentFiles() {
+        return getCandidateXyzideFiles("custom_agents.json");
+    }
+
+    /** Apply any select/enable/disable actions written by CLI agents or Personal Assistants via {@code xyzide-agent}. */
+    public void syncAgentStateOverridesFromDisk() {
+        File newest = null;
+        long maxMtime = -1L;
+        for (File f : getCandidateXyzideFiles("agent_state_overrides.json")) {
+            if (f.isFile() && f.lastModified() >= maxMtime) {
+                maxMtime = f.lastModified();
+                newest = f;
+            }
+        }
+        if (newest == null) return;
+        long savedMtime = prefs.getLong(KEY_AGENT_STATE_MTIME, -1L);
+        if (maxMtime == savedMtime) return;
+        try {
+            Map<String, Object> map = OpenCodeLink.MiniJson.asMap(
+                    OpenCodeLink.MiniJson.parse(readSmallTextFile(newest)));
+            if (map != null) {
+                SharedPreferences.Editor ed = prefs.edit();
+                String sel = OpenCodeLink.MiniJson.str(map, "selectedAgent");
+                if (sel != null && !sel.trim().isEmpty()) {
+                    ed.putString(KEY_SELECTED_AGENT, sel.trim());
+                }
+                Map<String, Object> enabled = OpenCodeLink.MiniJson.asMap(map.get("enabled"));
+                if (enabled != null) {
+                    for (Map.Entry<String, Object> entry : enabled.entrySet()) {
+                        if (entry.getValue() instanceof Boolean) {
+                            ed.putBoolean("agent_enabled_" + entry.getKey(), (Boolean) entry.getValue());
+                        }
+                    }
+                }
+                ed.putLong(KEY_AGENT_STATE_MTIME, maxMtime);
+                ed.apply();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Merge multiple registry JSON lists by agent id; entries from later lists override earlier ones. */
+    static List<CLIAgent> mergeCustomAgentLists(List<List<CLIAgent>> sources) {
+        java.util.LinkedHashMap<String, CLIAgent> merged = new java.util.LinkedHashMap<>();
+        if (sources != null) {
+            for (List<CLIAgent> list : sources) {
+                if (list == null) continue;
+                for (CLIAgent agent : list) {
+                    if (agent != null && agent.id != null && !agent.id.isEmpty()
+                            && !agent.id.startsWith("custom_assistant_")) {
+                        merged.put(agent.id, agent);
+                    }
+                }
+            }
+        }
+        return new ArrayList<>(merged.values());
+    }
+
+    /** Write the same registry payload to the primary file and any already-present container mirrors. */
+    private static void writeRegistryAndMirrors(List<CLIAgent> agents) {
+        File primary = getSharedCustomAgentsFile();
+        writeSharedCustomAgentsFile(primary, agents);
+        for (File candidate : getCandidateCustomAgentFiles()) {
+            if (!candidate.equals(primary) && candidate.isFile()) {
+                writeSharedCustomAgentsFile(candidate, agents);
+            }
+        }
+    }
+
+    /** Return all user-created custom AI agents, syncing any edits made on disk by CLI agents. */
+    public List<CLIAgent> getCustomAgents() {
+        List<File> candidates = getCandidateCustomAgentFiles();
+        List<File> existingFiles = new ArrayList<>();
+        long maxMtime = -1L;
+        for (File f : candidates) {
+            if (f.isFile()) {
+                existingFiles.add(f);
+                long m = f.lastModified();
+                if (m > maxMtime) maxMtime = m;
+            }
+        }
+        if (!existingFiles.isEmpty()) {
+            // Sort older -> newer so newer edits win per agent id during merge.
+            java.util.Collections.sort(existingFiles, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+            List<List<CLIAgent>> parsedSources = new ArrayList<>(existingFiles.size());
+            for (File f : existingFiles) {
+                parsedSources.add(parseCustomAgents(readSmallTextFile(f)));
+            }
+            List<CLIAgent> diskAgents = mergeCustomAgentLists(parsedSources);
+            String canonicalDisk = serializeCustomAgents(diskAgents);
+            String savedCanonical = prefs.getString(KEY_CUSTOM_AGENTS_JSON, "");
+            long savedMtime = prefs.getLong(KEY_CUSTOM_AGENTS_MTIME, -1L);
+            if (maxMtime != savedMtime || !canonicalDisk.equals(savedCanonical)) {
+                List<CLIAgent> prevSaved = parseCustomAgents(savedCanonical);
+                java.util.Set<String> prevIds = new java.util.HashSet<>();
+                for (CLIAgent p : prevSaved) prevIds.add(p.id);
+
+                // Keep host + any container mirror files unified on disk.
+                writeRegistryAndMirrors(diskAgents);
+                File primary = getSharedCustomAgentsFile();
+                long finalMtime = primary.isFile() ? Math.max(maxMtime, primary.lastModified()) : maxMtime;
+
+                SharedPreferences.Editor ed = prefs.edit();
+                ed.putString(KEY_CUSTOM_AGENTS_JSON, canonicalDisk);
+                ed.putLong(KEY_CUSTOM_AGENTS_MTIME, finalMtime);
+                for (CLIAgent a : diskAgents) {
+                    if (!prevIds.contains(a.id) || !prefs.contains("agent_enabled_" + a.id)) {
+                        ed.putBoolean("agent_enabled_" + a.id, true);
+                    }
+                }
+                ed.apply();
+                invalidateInstallCache();
+                return diskAgents;
+            }
+        }
+        List<CLIAgent> saved = parseCustomAgents(prefs.getString(KEY_CUSTOM_AGENTS_JSON, ""));
+        File primary = getSharedCustomAgentsFile();
+        if (!primary.exists() && !saved.isEmpty()) {
+            writeSharedCustomAgentsFile(primary, saved);
+            prefs.edit().putLong(KEY_CUSTOM_AGENTS_MTIME, primary.lastModified()).apply();
+        }
+        return saved;
+    }
+
+    /**
+     * Return all built-in and user-created custom AI agents. Custom agents are
+     * placed right before the legacy {@code "custom"} placeholder entry so they
+     * appear cleanly alongside the built-in agents.
+     */
+    public List<CLIAgent> getAllAgents() {
+        List<CLIAgent> custom = getCustomAgents();
+        List<CLIAgent> all = new ArrayList<>(AGENTS.length + custom.size());
+        CLIAgent fallbackCustom = null;
+        for (CLIAgent agent : AGENTS) {
+            if ("custom".equals(agent.id)) {
+                fallbackCustom = agent;
+            } else {
+                all.add(agent);
+            }
+        }
+        all.addAll(custom);
+        if (fallbackCustom != null) {
+            all.add(fallbackCustom);
+        }
+        return all;
+    }
+
+    /** Create a new custom agent or update an existing one by {@code existingId}. */
+    public CLIAgent saveCustomAgent(String existingId, String name, String installCommand,
+                                    String startCommand, String binaryName,
+                                    String description, String iconEmoji) {
+        String cleanName = name == null ? "" : name.trim();
+        if (cleanName.isEmpty()) cleanName = "Custom Agent";
+        String cleanInstall = installCommand == null ? "" : installCommand.trim();
+        String cleanStart = startCommand == null ? "" : startCommand.trim();
+        String cleanBinary = binaryName == null ? "" : binaryName.trim();
+        if (cleanBinary.isEmpty()) {
+            cleanBinary = inferBinaryName(cleanStart);
+        }
+        String cleanDesc = (description == null || description.trim().isEmpty())
+                ? "Custom AI coding agent" : description.trim();
+        String cleanIcon = (iconEmoji == null || iconEmoji.trim().isEmpty())
+                ? "🤖" : iconEmoji.trim();
+
+        List<CLIAgent> existing = getCustomAgents();
+        String id = (existingId != null && !existingId.trim().isEmpty())
+                ? existingId.trim()
+                : generateCustomAgentId(cleanName, existing);
+
+        CLIAgent updated = new CLIAgent(
+                id,
+                cleanName,
+                cleanDesc,
+                cleanBinary,
+                cleanInstall,
+                cleanStart,
+                "",
+                cleanIcon,
+                true
+        );
+
+        List<CLIAgent> next = new ArrayList<>(existing.size() + 1);
+        boolean replaced = false;
+        for (CLIAgent a : existing) {
+            if (a.id.equals(id)) {
+                next.add(updated);
+                replaced = true;
+            } else {
+                next.add(a);
+            }
+        }
+        if (!replaced) {
+            next.add(updated);
+        }
+
+        String serialized = serializeCustomAgents(next);
+        File registry = getSharedCustomAgentsFile();
+        writeRegistryAndMirrors(next);
+        prefs.edit()
+                .putString(KEY_CUSTOM_AGENTS_JSON, serialized)
+                .putLong(KEY_CUSTOM_AGENTS_MTIME, registry.isFile() ? registry.lastModified() : -1L)
+                .apply();
+        setAgentEnabled(id, true);
+        invalidateInstallCache();
+        return updated;
+    }
+
+    /** Delete a user-created custom agent by id. */
+    public boolean deleteCustomAgent(String agentId) {
+        if (agentId == null || agentId.trim().isEmpty()) return false;
+        List<CLIAgent> existing = getCustomAgents();
+        List<CLIAgent> next = new ArrayList<>(existing.size());
+        boolean removed = false;
+        for (CLIAgent a : existing) {
+            if (a.id.equals(agentId)) {
+                removed = true;
+            } else {
+                next.add(a);
+            }
+        }
+        if (!removed) return false;
+
+        File registry = getSharedCustomAgentsFile();
+        writeRegistryAndMirrors(next);
+        SharedPreferences.Editor ed = prefs.edit();
+        ed.putString(KEY_CUSTOM_AGENTS_JSON, serializeCustomAgents(next));
+        ed.putLong(KEY_CUSTOM_AGENTS_MTIME, registry.isFile() ? registry.lastModified() : -1L);
+        ed.remove("agent_enabled_" + agentId);
+        ed.remove(KEY_GUI_COMMAND_PREFIX + agentId);
+        ed.remove(KEY_AGENT_MODEL_PREFIX + agentId);
+        ed.remove(KEY_AGENT_THINKING_PREFIX + agentId);
+        ed.remove(KEY_AGENT_LIVE_MODELS_PREFIX + agentId);
+        ed.remove(KEY_AGENT_REAL_MODEL_PREFIX + agentId);
+        ed.remove(KEY_GUI_SESSION_ACTIVE_PREFIX + agentId);
+        if (agentId.equals(prefs.getString(KEY_SELECTED_AGENT, ""))) {
+            ed.putString(KEY_SELECTED_AGENT, "claude_code");
+        }
+        ed.apply();
+        invalidateInstallCache();
+        return true;
+    }
+
+    private static String generateCustomAgentId(String name, List<CLIAgent> existing) {
+        String slug = name.toLowerCase(java.util.Locale.US)
+                .replaceAll("[^a-z0-9]+", "_")
+                .replaceAll("^_+|_+$", "");
+        if (slug.isEmpty()) slug = "agent";
+        String candidate = "custom_" + slug;
+        java.util.Set<String> used = new HashSet<>();
+        for (CLIAgent a : existing) used.add(a.id);
+        for (CLIAgent a : AGENTS) used.add(a.id);
+        int suffix = 2;
+        String unique = candidate;
+        while (used.contains(unique)) {
+            unique = candidate + "_" + suffix++;
+        }
+        return unique;
+    }
+
+    static List<CLIAgent> parseCustomAgents(String json) {
+        List<CLIAgent> out = new ArrayList<>();
+        if (json == null || json.trim().isEmpty()) return out;
+        try {
+            List<Object> arr = OpenCodeLink.MiniJson.asList(OpenCodeLink.MiniJson.parse(json));
+            if (arr == null) return out;
+            for (Object entry : arr) {
+                Map<String, Object> obj = OpenCodeLink.MiniJson.asMap(entry);
+                if (obj == null) continue;
+                String id = OpenCodeLink.MiniJson.str(obj, "id");
+                String name = OpenCodeLink.MiniJson.str(obj, "name");
+                id = id == null ? "" : id.trim();
+                name = name == null ? "" : name.trim();
+                if (id.isEmpty() || name.isEmpty()) continue;
+                String desc = OpenCodeLink.MiniJson.str(obj, "description");
+                String binary = OpenCodeLink.MiniJson.str(obj, "binaryName");
+                String installCmd = OpenCodeLink.MiniJson.str(obj, "installCommand");
+                String startCmd = OpenCodeLink.MiniJson.str(obj, "runCommandTemplate");
+                String guiCmd = OpenCodeLink.MiniJson.str(obj, "guiPromptTemplate");
+                String icon = OpenCodeLink.MiniJson.str(obj, "iconEmoji");
+                if (desc == null || desc.isEmpty()) desc = "Custom AI coding agent";
+                if (binary == null) binary = "";
+                if (installCmd == null) installCmd = "";
+                if (startCmd == null) startCmd = "";
+                if (guiCmd == null) guiCmd = "";
+                if (icon == null || icon.isEmpty()) icon = "🤖";
+                out.add(new CLIAgent(id, name, desc, binary, installCmd, startCmd, guiCmd, icon, true));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    static String serializeCustomAgents(List<CLIAgent> agents) {
+        StringBuilder sb = new StringBuilder("[");
+        if (agents != null) {
+            boolean first = true;
+            for (CLIAgent a : agents) {
+                if (a == null) continue;
+                if (!first) sb.append(',');
+                first = false;
+                sb.append('{')
+                        .append("\"id\":").append(OpenCodeLink.MiniJson.quote(a.id)).append(',')
+                        .append("\"name\":").append(OpenCodeLink.MiniJson.quote(a.name)).append(',')
+                        .append("\"description\":").append(OpenCodeLink.MiniJson.quote(a.description)).append(',')
+                        .append("\"binaryName\":").append(OpenCodeLink.MiniJson.quote(a.binaryName)).append(',')
+                        .append("\"installCommand\":").append(OpenCodeLink.MiniJson.quote(a.installCommand)).append(',')
+                        .append("\"runCommandTemplate\":").append(OpenCodeLink.MiniJson.quote(a.runCommandTemplate)).append(',')
+                        .append("\"guiPromptTemplate\":").append(OpenCodeLink.MiniJson.quote(a.guiPromptTemplate)).append(',')
+                        .append("\"iconEmoji\":").append(OpenCodeLink.MiniJson.quote(a.iconEmoji == null ? "🤖" : a.iconEmoji))
+                        .append('}');
+            }
+        }
+        sb.append(']');
+        return sb.toString();
+    }
+
+    /**
+     * Best-effort inference of the CLI executable name from a user-entered start command
+     * (e.g. {@code "aider --model gpt-4o"} -&gt; {@code "aider"},
+     * {@code "export FOO=1 && gemini"} -&gt; {@code "gemini"}). Returns {@code ""} when
+     * the command is a runner like {@code npx}/{@code bunx}/{@code uvx} so status doesn't
+     * falsely claim the wrapped agent is installed.
+     */
+    public static String inferBinaryName(String startCommand) {
+        if (startCommand == null) return "";
+        String cmd = startCommand.trim();
+        if (cmd.isEmpty()) return "";
+        // If chained with && or ; take the last segment (usually the actual launch after exports/cd).
+        String[] segments = cmd.split("(?:&&|;)");
+        String tail = segments[segments.length - 1].trim();
+        if (tail.isEmpty()) tail = cmd;
+        String[] tokens = tail.split("\\s+");
+        for (int i = 0; i < tokens.length; i++) {
+            String t = tokens[i].replaceAll("^['\"]|['\"]$", "");
+            if (t.isEmpty()) continue;
+            if (t.equals("sudo") || t.equals("env") || t.equals("exec") || t.equals("command")) {
+                continue;
+            }
+            if (t.contains("=") && !t.startsWith("/")) {
+                continue;
+            }
+            String base = t.substring(t.lastIndexOf('/') + 1);
+            if (base.equals("npx") || base.equals("bunx") || base.equals("uvx")
+                    || base.equals("pnpx") || base.equals("bash") || base.equals("sh")) {
+                return "";
+            }
+            if (base.matches("[A-Za-z0-9._+-]+")) {
+                return base;
+            }
+            return "";
+        }
+        return "";
+    }
+
+    /**
+     * Prepare a user-supplied custom install command ({@code curl}, {@code npm},
+     * {@code sudo npm}, {@code brew}, etc.) so it runs reliably inside the proot
+     * Ubuntu workshop or native Termux:
+     * <ul>
+     *   <li>Provides a {@code sudo()} shim when running as uid 0 without {@code sudo} installed,</li>
+     *   <li>Ensures {@code curl} / {@code ca-certificates} when {@code curl} is referenced,</li>
+     *   <li>Ensures {@code nodejs} / {@code npm} when {@code npm}/{@code npx} is referenced,</li>
+     *   <li>Sets up Linuxbrew when {@code brew} is referenced and missing.</li>
+     * </ul>
+     */
+    public static String prepareCustomInstallCommand(String rawInstallCommand) {
+        if (rawInstallCommand == null) return "";
+        String cmd = rawInstallCommand.trim();
+        if (cmd.isEmpty()) return "";
+
+        StringBuilder prefix = new StringBuilder();
+        if (cmd.matches("(?s).*\\bsudo\\b.*")) {
+            prefix.append("if ! command -v sudo >/dev/null 2>&1; then sudo() { \"$@\"; }; fi; ");
+        }
+        String pkgHelper = "if command -v apt-get >/dev/null 2>&1; then { apt-get update -y || true; } && apt-get install -y %s; "
+                + "elif command -v pacman >/dev/null 2>&1; then pacman -Sy --noconfirm %s; "
+                + "elif command -v apk >/dev/null 2>&1; then apk add --no-cache %s; "
+                + "else pkg install -y %s; fi";
+        if (cmd.matches("(?s).*\\bcurl\\b.*")) {
+            prefix.append("if ! command -v curl >/dev/null 2>&1; then ")
+                    .append(String.format(pkgHelper, "curl ca-certificates", "curl ca-certificates", "curl ca-certificates", "curl"))
+                    .append("; fi; ");
+        }
+        if (cmd.matches("(?s).*\\bgit\\b.*")) {
+            prefix.append("if ! command -v git >/dev/null 2>&1; then ")
+                    .append(String.format(pkgHelper, "git ca-certificates", "git ca-certificates", "git ca-certificates", "git"))
+                    .append("; fi; ");
+        }
+        if (cmd.matches("(?s).*\\b(npm|npx|pnpm)\\b.*")) {
+            prefix.append("if ! command -v npm >/dev/null 2>&1; then ")
+                    .append(String.format(pkgHelper, "nodejs npm", "nodejs npm", "nodejs npm", "nodejs"))
+                    .append("; fi; ");
+        }
+        if (cmd.matches("(?s).*\\bbrew\\b.*")) {
+            prefix.append("if ! command -v brew >/dev/null 2>&1; then "
+                    + "{ [ -x /home/linuxbrew/.linuxbrew/bin/brew ] && eval \"$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)\"; } "
+                    + "|| { [ -x ~/.linuxbrew/bin/brew ] && eval \"$(~/.linuxbrew/bin/brew shellenv)\"; } "
+                    + "|| { echo 'Installing Homebrew (Linuxbrew)...' && { command -v curl >/dev/null 2>&1 || apt-get update && apt-get install -y curl ca-certificates git procps file build-essential; } "
+                    + "&& NONINTERACTIVE=1 bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\" "
+                    + "&& { eval \"$(/home/linuxbrew/.linuxbrew/bin/brew shellenv 2>/dev/null)\" || eval \"$(~/.linuxbrew/bin/brew shellenv 2>/dev/null)\" || true; }; }; "
+                    + "fi; ");
+        }
+        return prefix.toString() + cmd + "; hash -r 2>/dev/null || true";
+    }
+
+    static void writeSharedCustomAgentsFile(File registryFile, List<CLIAgent> agents) {
+        if (registryFile == null) return;
+        try {
+            File parent = registryFile.getParentFile();
+            if (parent != null && !parent.isDirectory()) {
+                parent.mkdirs();
+            }
+            String json = serializeCustomAgents(agents);
+            try (java.io.FileWriter fw = new java.io.FileWriter(registryFile)) {
+                fw.write(json);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * Install/update the {@code xyzide-agent} CLI helper in Termux {@code $PREFIX/bin},
+     * {@code $HOME/.local/bin}, and installed workshop rootfs {@code /usr/local/bin} +
+     * {@code /root/.local/bin} so any coding agent can install and register other agents.
+     */
+    public static void ensureAgentCliToolInstalled() {
+        String script = buildAgentCliScript();
+        List<File> targets = new ArrayList<>();
+        File prefixBin = new File(TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH);
+        if (prefixBin.isDirectory()) {
+            targets.add(new File(prefixBin, "xyzide-agent"));
+        }
+        File homeDir = new File(TermuxConstants.TERMUX_HOME_DIR_PATH);
+        if (homeDir.isDirectory() || (homeDir.getParentFile() != null && homeDir.getParentFile().isDirectory())) {
+            targets.add(new File(homeDir, ".local/bin/xyzide-agent"));
+        }
+        for (String distro : WORKSHOP_DISTRO_CHOICES) {
+            for (String rootfsPath : new String[]{containerRootfsPath(distro), legacyRootfsPath(distro)}) {
+                File rootfs = new File(rootfsPath);
+                if (!rootfs.isDirectory()) continue;
+                targets.add(new File(rootfs, "root/.local/bin/xyzide-agent"));
+                File usrLocalBin = new File(rootfs, "usr/local/bin");
+                if (usrLocalBin.isDirectory()) {
+                    targets.add(new File(usrLocalBin, "xyzide-agent"));
+                }
+            }
+        }
+        for (File target : targets) {
+            writeExecutableScriptIfChanged(target, script);
+        }
+    }
+
+    private static void writeExecutableScriptIfChanged(File file, String content) {
+        try {
+            if (file.isFile()) {
+                String existing = readSmallTextFile(file);
+                if (content.equals(existing)) {
+                    file.setExecutable(true, false);
+                    return;
+                }
+            }
+            File parent = file.getParentFile();
+            if (parent != null && !parent.isDirectory()) {
+                parent.mkdirs();
+            }
+            try (java.io.FileWriter fw = new java.io.FileWriter(file)) {
+                fw.write(content);
+            }
+            try {
+                android.system.Os.chmod(file.getAbsolutePath(), 0755);
+            } catch (Throwable ignored) {
+                file.setExecutable(true, false);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /** Pure-bash + python3/node fallback CLI script for agent-to-agent setup and registration. */
+    public static String buildAgentCliScript() {
+        String registryPath = getSharedCustomAgentsFile().getAbsolutePath();
+        String stateOverridePath = new File(TermuxConstants.TERMUX_HOME_DIR_PATH,
+                ".xyzide/agent_state_overrides.json").getAbsolutePath();
+        return "#!/usr/bin/env bash\n"
+                + "# Xyz.IDE xyzide-agent v" + XYZIDE_AGENT_CLI_VERSION + "\n"
+                + "set -e\n"
+                + "REGISTRY=\"${XYZIDE_AGENT_REGISTRY:-" + registryPath + "}\"\n"
+                + "STATE_FILE=\"${XYZIDE_AGENT_STATE:-" + stateOverridePath + "}\"\n"
+                + "mkdir -p \"$(dirname \"$REGISTRY\")\"\n"
+                + "[ -f \"$REGISTRY\" ] || printf '[]' > \"$REGISTRY\"\n\n"
+                + "usage() {\n"
+                + "  cat <<'EOF'\n"
+                + "Usage: xyzide-agent <command> [options]\n\n"
+                + "Commands:\n"
+                + "  list\n"
+                + "  register --name \"<Name>\" --start \"<start_cmd>\" [--install \"<install_cmd>\"] [--bin \"<binary>\"] [--desc \"<desc>\"] [--icon \"<emoji>\"]\n"
+                + "  install  --name \"<Name>\" --install \"<install_cmd>\" --start \"<start_cmd>\" [--bin \"<binary>\"] [--desc \"<desc>\"] [--icon \"<emoji>\"]\n"
+                + "  select   <id_or_name>\n"
+                + "  enable   <id_or_name>\n"
+                + "  disable  <id_or_name>\n"
+                + "  remove   <id_or_name>\n"
+                + "EOF\n"
+                + "}\n\n"
+                + "infer_bin() {\n"
+                + "  local cmd=\"$1\" tail first base\n"
+                + "  tail=\"${cmd##*&&}\"\n"
+                + "  tail=\"${tail##*;}\"\n"
+                + "  for tok in $tail; do\n"
+                + "    tok=\"${tok#\\\"}\"; tok=\"${tok%\\\"}\"; tok=\"${tok#\\'}\"; tok=\"${tok%\\'}\"\n"
+                + "    case \"$tok\" in\n"
+                + "      \"\"|sudo|env|exec|command) continue ;;\n"
+                + "      *=*) [[ \"$tok\" == /* ]] || continue ;;\n"
+                + "    esac\n"
+                + "    base=\"${tok##*/}\"\n"
+                + "    case \"$base\" in\n"
+                + "      npx|bunx|uvx|pnpx|bash|sh) echo \"\"; return 0 ;;\n"
+                + "      *) echo \"$base\"; return 0 ;;\n"
+                + "    esac\n"
+                + "  done\n"
+                + "  echo \"\"\n"
+                + "}\n\n"
+                + "run_install_cmd() {\n"
+                + "  local raw=\"$1\"\n"
+                + "  if ! command -v sudo >/dev/null 2>&1; then\n"
+                + "    sudo() { \"$@\"; }\n"
+                + "    export -f sudo 2>/dev/null || true\n"
+                + "  fi\n"
+                + "  case \"$raw\" in *curl*) command -v curl >/dev/null 2>&1 || { apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; } ;; esac\n"
+                + "  case \"$raw\" in *npm*|*npx*) command -v npm >/dev/null 2>&1 || { apt-get update && apt-get install -y nodejs npm || pkg install -y nodejs; } ;; esac\n"
+                + "  eval \"$raw\"\n"
+                + "  hash -r 2>/dev/null || true\n"
+                + "}\n\n"
+                + "upsert_json() {\n"
+                + "  local name=\"$1\" start=\"$2\" install=\"$3\" bin=\"$4\" desc=\"$5\" icon=\"$6\"\n"
+                + "  [ -n \"$bin\" ] || bin=\"$(infer_bin \"$start\")\"\n"
+                + "  [ -n \"$desc\" ] || desc=\"Custom AI coding agent\"\n"
+                + "  [ -n \"$icon\" ] || icon=\"🤖\"\n"
+                + "  if command -v python3 >/dev/null 2>&1; then\n"
+                + "    python3 - \"$REGISTRY\" \"$name\" \"$start\" \"$install\" \"$bin\" \"$desc\" \"$icon\" <<'PY'\n"
+                + "import json, re, sys\n"
+                + "path, name, start, install, binary, desc, icon = sys.argv[1:8]\n"
+                + "try:\n"
+                + "    with open(path, 'r', encoding='utf-8') as f:\n"
+                + "        data = json.load(f)\n"
+                + "    if not isinstance(data, list): data = []\n"
+                + "except Exception:\n"
+                + "    data = []\n"
+                + "slug = re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_') or 'agent'\n"
+                + "target = None\n"
+                + "for item in data:\n"
+                + "    if item.get('name', '').strip().lower() == name.strip().lower() or item.get('id') == 'custom_' + slug:\n"
+                + "        target = item; break\n"
+                + "if target is None:\n"
+                + "    used = {x.get('id') for x in data}\n"
+                + "    cid = 'custom_' + slug\n"
+                + "    n = 2\n"
+                + "    while cid in used:\n"
+                + "        cid = f'custom_{slug}_{n}'; n += 1\n"
+                + "    target = {'id': cid}\n"
+                + "    data.append(target)\n"
+                + "target.update({\n"
+                + "    'name': name,\n"
+                + "    'description': desc,\n"
+                + "    'binaryName': binary,\n"
+                + "    'installCommand': install,\n"
+                + "    'runCommandTemplate': start,\n"
+                + "    'guiPromptTemplate': '',\n"
+                + "    'iconEmoji': icon,\n"
+                + "})\n"
+                + "with open(path, 'w', encoding='utf-8') as f:\n"
+                + "    json.dump(data, f, ensure_ascii=False)\n"
+                + "print(f\"Registered {name} (id={target['id']}, bin={binary or 'none'}) in {path}\")\n"
+                + "PY\n"
+                + "  elif command -v node >/dev/null 2>&1; then\n"
+                + "    node -e '\n"
+                + "      const fs = require(\"fs\");\n"
+                + "      const [path, name, start, install, binary, desc, icon] = process.argv.slice(1);\n"
+                + "      let data = [];\n"
+                + "      try { data = JSON.parse(fs.readFileSync(path, \"utf8\")); if (!Array.isArray(data)) data = []; } catch (e) { data = []; }\n"
+                + "      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, \"_\").replace(/^_+|_+$/g, \"\") || \"agent\";\n"
+                + "      let item = data.find(x => (x.name || \"\").trim().toLowerCase() === name.trim().toLowerCase() || x.id === \"custom_\" + slug);\n"
+                + "      if (!item) {\n"
+                + "        const used = new Set(data.map(x => x.id));\n"
+                + "        let cid = \"custom_\" + slug, n = 2;\n"
+                + "        while (used.has(cid)) cid = \"custom_\" + slug + \"_\" + (n++);\n"
+                + "        item = { id: cid };\n"
+                + "        data.push(item);\n"
+                + "      }\n"
+                + "      Object.assign(item, { name, description: desc, binaryName: binary, installCommand: install, runCommandTemplate: start, guiPromptTemplate: \"\", iconEmoji: icon });\n"
+                + "      fs.writeFileSync(path, JSON.stringify(data), \"utf8\");\n"
+                + "      console.log(\"Registered \" + name + \" (id=\" + item.id + \", bin=\" + (binary || \"none\") + \") in \" + path);\n"
+                + "    ' \"$REGISTRY\" \"$name\" \"$start\" \"$install\" \"$bin\" \"$desc\" \"$icon\"\n"
+                + "  else\n"
+                + "    esc() { printf '%s' \"$1\" | sed 's/\\\\/\\\\\\\\/g; s/\"/\\\\\"/g; s/\\t/\\\\t/g' | tr '\\n' ' '; }\n"
+                + "    local slug=\"$(printf '%s' \"$name\" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9]/_/g; s/__*/_/g; s/^_//; s/_$//')\"\n"
+                + "    [ -n \"$slug\" ] || slug=\"agent\"\n"
+                + "    local cid=\"custom_${slug}\"\n"
+                + "    local entry=\"{\\\"id\\\":\\\"$cid\\\",\\\"name\\\":\\\"$(esc \"$name\")\\\",\\\"description\\\":\\\"$(esc \"$desc\")\\\",\\\"binaryName\\\":\\\"$(esc \"$bin\")\\\",\\\"installCommand\\\":\\\"$(esc \"$install\")\\\",\\\"runCommandTemplate\\\":\\\"$(esc \"$start\")\\\",\\\"guiPromptTemplate\\\":\\\"\\\",\\\"iconEmoji\\\":\\\"$(esc \"$icon\")\\\"}\"\n"
+                + "    local cur=\"$(cat \"$REGISTRY\" 2>/dev/null | tr -d '\\n\\r')\"\n"
+                + "    if [ -z \"$cur\" ] || [ \"$cur\" = \"[]\" ]; then\n"
+                + "      printf '[%s]' \"$entry\" > \"$REGISTRY\"\n"
+                + "    else\n"
+                + "      cur=\"${cur%]}\"\n"
+                + "      printf '%s,%s]' \"$cur\" \"$entry\" > \"$REGISTRY\"\n"
+                + "    fi\n"
+                + "    echo \"Registered $name (id=$cid, bin=${bin:-none}) in $REGISTRY\"\n"
+                + "  fi\n"
+                + "}\n\n"
+                + "cmd=\"${1:-help}\"; [ $# -gt 0 ] && shift\n"
+                + "case \"$cmd\" in\n"
+                + "  list)\n"
+                + "    if command -v python3 >/dev/null 2>&1; then\n"
+                + "      python3 - \"$REGISTRY\" <<'PY'\n"
+                + "import json, shutil, sys\n"
+                + "try:\n"
+                + "    data = json.load(open(sys.argv[1], 'r', encoding='utf-8'))\n"
+                + "except Exception:\n"
+                + "    data = []\n"
+                + "if not data: print('No custom agents registered yet.')\n"
+                + "for a in data:\n"
+                + "    b = a.get('binaryName', '')\n"
+                + "    p = shutil.which(b) if b else None\n"
+                + "    print(f\"- {a.get('name')} ({a.get('id')}): start='{a.get('runCommandTemplate','')}' bin='{b}' path={p or 'unknown'}\")\n"
+                + "PY\n"
+                + "    else\n"
+                + "      cat \"$REGISTRY\"\n"
+                + "      echo\n"
+                + "    fi\n"
+                + "    ;;\n"
+                + "  register|install)\n"
+                + "    name=\"\"; start=\"\"; install_cmd=\"\"; bin=\"\"; desc=\"\"; icon=\"🤖\"\n"
+                + "    while [ $# -gt 0 ]; do\n"
+                + "      case \"$1\" in\n"
+                + "        --name) name=\"$2\"; shift 2 ;;\n"
+                + "        --start) start=\"$2\"; shift 2 ;;\n"
+                + "        --install) install_cmd=\"$2\"; shift 2 ;;\n"
+                + "        --bin) bin=\"$2\"; shift 2 ;;\n"
+                + "        --desc) desc=\"$2\"; shift 2 ;;\n"
+                + "        --icon) icon=\"$2\"; shift 2 ;;\n"
+                + "        *) echo \"Unknown option: $1\" >&2; exit 1 ;;\n"
+                + "      esac\n"
+                + "    done\n"
+                + "    if [ -z \"$name\" ] || [ -z \"$start\" ]; then\n"
+                + "      echo \"Error: --name and --start are required.\" >&2; usage; exit 1\n"
+                + "    fi\n"
+                + "    if [ \"$cmd\" = \"install\" ] && [ -n \"$install_cmd\" ]; then\n"
+                + "      run_install_cmd \"$install_cmd\"\n"
+                + "    fi\n"
+                + "    upsert_json \"$name\" \"$start\" \"$install_cmd\" \"$bin\" \"$desc\" \"$icon\"\n"
+                + "    ;;\n"
+                + "  remove|delete)\n"
+                + "    target=\"${1:-}\"\n"
+                + "    [ -n \"$target\" ] || { echo \"Error: agent id or name required.\" >&2; exit 1; }\n"
+                + "    if command -v python3 >/dev/null 2>&1; then\n"
+                + "      python3 - \"$REGISTRY\" \"$target\" <<'PY'\n"
+                + "import json, sys\n"
+                + "path, target = sys.argv[1], sys.argv[2].strip().lower()\n"
+                + "data = json.load(open(path, 'r', encoding='utf-8'))\n"
+                + "kept = [x for x in data if x.get('id','').lower() != target and x.get('name','').strip().lower() != target]\n"
+                + "json.dump(kept, open(path, 'w', encoding='utf-8'), ensure_ascii=False)\n"
+                + "print(f'Removed {len(data)-len(kept)} agent(s).')\n"
+                + "PY\n"
+                + "    elif command -v node >/dev/null 2>&1; then\n"
+                + "      node -e 'const fs=require(\"fs\");const [p,t]=process.argv.slice(1);const d=JSON.parse(fs.readFileSync(p,\"utf8\"));const k=d.filter(x=>(x.id||\"\").toLowerCase()!==t.toLowerCase()&&(x.name||\"\").trim().toLowerCase()!==t.toLowerCase());fs.writeFileSync(p,JSON.stringify(k));console.log(\"Removed \"+(d.length-k.length)+\" agent(s).\");' \"$REGISTRY\" \"$target\"\n"
+                + "    else\n"
+                + "      echo \"python3 or node required to remove entries cleanly.\" >&2; exit 1\n"
+                + "    fi\n"
+                + "    ;;\n"
+                + "  select|enable|disable)\n"
+                + "    target=\"${1:-}\"\n"
+                + "    [ -n \"$target\" ] || { echo \"Error: agent id or name required.\" >&2; exit 1; }\n"
+                + "    if command -v python3 >/dev/null 2>&1; then\n"
+                + "      python3 - \"$REGISTRY\" \"$STATE_FILE\" \"$cmd\" \"$target\" <<'PY'\n"
+                + "import json, sys\n"
+                + "reg_path, state_path, action, raw_target = sys.argv[1:5]\n"
+                + "builtins = {'claude':'claude_code','claude code':'claude_code','opencode':'opencode','codex':'codex','antigravity':'agy','agy':'agy','copilot':'copilot','kiro':'kiro','grok':'grok'}\n"
+                + "aid = builtins.get(raw_target.strip().lower(), raw_target.strip())\n"
+                + "try:\n"
+                + "    for a in json.load(open(reg_path, 'r', encoding='utf-8')):\n"
+                + "        if a.get('id','').lower() == aid.lower() or a.get('name','').strip().lower() == raw_target.strip().lower():\n"
+                + "            aid = a.get('id'); break\n"
+                + "except Exception:\n"
+                + "    pass\n"
+                + "try:\n"
+                + "    st = json.load(open(state_path, 'r', encoding='utf-8'))\n"
+                + "except Exception:\n"
+                + "    st = {}\n"
+                + "enabled = st.get('enabled') if isinstance(st.get('enabled'), dict) else {}\n"
+                + "if action == 'select':\n"
+                + "    st['selectedAgent'] = aid\n"
+                + "    enabled[aid] = True\n"
+                + "elif action == 'enable':\n"
+                + "    enabled[aid] = True\n"
+                + "else:\n"
+                + "    enabled[aid] = False\n"
+                + "st['enabled'] = enabled\n"
+                + "json.dump(st, open(state_path, 'w', encoding='utf-8'), ensure_ascii=False)\n"
+                + "print(f'Updated {aid}: {action}')\n"
+                + "PY\n"
+                + "    else\n"
+                + "      echo \"python3 required for select/enable/disable.\" >&2; exit 1\n"
+                + "    fi\n"
+                + "    ;;\n"
+                + "  help|-h|--help|*)\n"
+                + "    usage\n"
+                + "    ;;\n"
+                + "esac\n";
+    }
+
+    /**
+     * Build the managed Markdown section teaching every CLI agent how to install,
+     * configure, and register other coding agents and Personal AI Assistants in Xyz.IDE.
+     */
+    public static String buildAgentSetupContextSection() {
+        return AGENT_SETUP_CONTEXT_START + "\n"
+                + "## Cross-Configuring Coding Agents (`xyzide-agent`) & Personal AI Assistants (`xyzide-assist`)\n\n"
+                + "- **Coding Agents (`xyzide-agent`)**: Install or register any new CLI coding agent (`curl`, `npm install -g`, `sudo npm install -g`, `brew install`, `pip`) so it appears immediately in **Coding Agents**, **Terminal**, and **Settings**:\n"
+                + "  ```bash\n"
+                + "  xyzide-agent install --name \"Gemini CLI\" --install \"npm install -g @google/gemini-cli\" --start \"gemini\" --bin \"gemini\"\n"
+                + "  xyzide-agent register --name \"Agent Name\" --install \"<install cmd>\" --start \"<start cmd>\" --bin \"<binary>\"\n"
+                + "  ```\n"
+                + "- **Other `xyzide-agent` commands**: `xyzide-agent list` | `xyzide-agent select <id>` | `xyzide-agent enable <id>` | `xyzide-agent disable <id>` | `xyzide-agent remove \"<name_or_id>\"`.\n"
+                + "- **Personal AI Assistants (`xyzide-assist`)**: Configure built-in assistants (**OpenClaw**, **Hermes Agent**, **Nod / n8n-io/nod**) or register/install new Personal Assistants & update Easy/Advanced settings + Permission Manager:\n"
+                + "  ```bash\n"
+                + "  xyzide-assist engines\n"
+                + "  xyzide-assist config set --engine openclaw --name \"Assistant\" --provider openai --model gpt-4o --lang hinglish\n"
+                + "  xyzide-assist install-engine --name \"CustomBot\" --install \"npm install -g mybot\" --start \"mybot\" --bin \"mybot\"\n"
+                + "  xyzide-assist permissions set --preset balanced\n"
+                + "  ```\n"
+                + "- **Shared Registry JSON**: `" + getSharedCustomAgentsFile().getAbsolutePath() + "`.\n"
+                + AGENT_SETUP_CONTEXT_END;
+    }
+
+    /**
+     * Managed Markdown section informing every Coding Agent about the user's
+     * Two-Machine Architecture (Virtual Linux + Android Phone) and how to split
+     * mobile actions vs background Linux workloads cleanly.
+     */
+    public static String buildDualMachineContextSection() {
+        return DUAL_MACHINE_CONTEXT_START + "\n"
+                + "## Two-Machine Architecture & Smart Task Splitting (Android + Virtual Linux)\n\n"
+                + "You are running in **Xyz.IDE** across **two connected machines on this device** — always recognize both and split tasks accordingly:\n\n"
+                + "1. **Machine 1 — Virtual Linux (`$XYZIDE_MACHINE_LINUX` = PRoot Ubuntu / Arch Linux)**\n"
+                + "   - **What runs here**: Your shell (`bash`), compilers, Git, Python/Node, builds, servers, downloads, cron/daemons, and heavy processing.\n"
+                + "   - **Background Linux execution**: Whenever a task is long-running, a build/download/server, or the user wants background work, run it asynchronously in Virtual Linux using:\n"
+                + "     ```bash\n"
+                + "     xyzide-assist bg run --name build_job --notify \"./gradlew assembleDebug ...\"\n"
+                + "     xyzide-assist bg list\n"
+                + "     xyzide-assist bg logs build_job\n"
+                + "     ```\n"
+                + "     (Using `--notify` automatically sends an Android notification when the background Linux job finishes.)\n\n"
+                + "2. **Machine 2 — Host Android Phone (`$XYZIDE_MACHINE_MOBILE` = Android OS via `xyzide-assist`)**\n"
+                + "   - **What runs here**: Phone apps, UI interactions, notifications, alarms, clipboard, and built-in browser.\n"
+                + "   - **When user asks for mobile/phone tasks** (*open an app, check phone status/apps, tap/type/scroll on screen, set alarm, notify phone, copy clipboard, open URL*), execute directly on Android via `xyzide-assist`:\n"
+                + "     ```bash\n"
+                + "     xyzide-assist device                                  # Android + Linux status & battery\n"
+                + "     xyzide-assist apps [search]                           # list installed phone apps\n"
+                + "     xyzide-assist launch-app \"AppName\"                    # open an Android app\n"
+                + "     xyzide-assist call \"198\"                              # dial or place phone call\n"
+                + "     xyzide-assist screen                                  # read current phone screen UI\n"
+                + "     xyzide-assist tap --text \"Button\"                     # tap UI element on phone\n"
+                + "     xyzide-assist type \"hello\"                            # type into focused mobile input\n"
+                + "     xyzide-assist scroll down                             # scroll phone screen\n"
+                + "     xyzide-assist nav back|home|recents|notifications     # Android system navigation\n"
+                + "     xyzide-assist notify --title \"Done\" --body \"Msg\"      # Android notification\n"
+                + "     xyzide-assist open \"https://...\"                      # open in phone browser / URI\n"
+                + "     xyzide-assist clipboard get | clipboard set \"text\"    # Android clipboard\n"
+                + "     xyzide-assist alarm --hour 7 --min 30 --label \"Wake\"  # set phone alarm\n"
+                + "     ```\n\n"
+                + "- **Rule of Thumb**: Mobile UI / Android app action -> **Android (`xyzide-assist`)**; coding / builds / background jobs / automation -> **Virtual Linux (`bash` / `xyzide-assist bg run`)**. Combine both whenever a request spans both machines.\n"
+                + DUAL_MACHINE_CONTEXT_END;
     }
 
     /**
@@ -2297,7 +3272,7 @@ public class CLIAgentManager {
      * Falls back with {@code || true} so an unmapped directory never aborts
      * the agent launch command.
      */
-    static String cdWorkspaceShell(String workspace) {
+    public static String cdWorkspaceShell(String workspace) {
         if (workspace == null || workspace.trim().isEmpty()) return "";
         String w = workspace.trim();
         String escaped = "'" + w.replace("'", "'\\''") + "'";

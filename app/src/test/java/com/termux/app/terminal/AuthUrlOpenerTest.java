@@ -241,4 +241,21 @@ public class AuthUrlOpenerTest {
         }
         assertEquals(FULL_OAUTH_URL, AuthUrlOpener.findAuthUrl(agyOutput(indented.toString())));
     }
+
+    @Test
+    public void freebuffAndGenericCliLoginUrlsAreDetected() {
+        String freebuffUrl = "https://freebuff.com/login?auth_code=GFLTOI5LUji6dPbbOnI_Ng&cli_flow=7b0a2261-9c0d-42b6-9d68-7ebe85e66e37";
+        String output = "Opening browser for login:\n" + freebuffUrl + "\nWaiting for confirmation...";
+        assertTrue(AuthUrlOpener.isAuthUrl(freebuffUrl));
+        assertEquals(freebuffUrl, AuthUrlOpener.findAuthUrl(output));
+        AuthUrlOpener.AuthAssessment assessment = AuthUrlOpener.assessAuthText(output);
+        assertEquals(AuthUrlOpener.AuthTextState.COMPLETE, assessment.state);
+        assertEquals(freebuffUrl, assessment.url);
+        assertTrue(AuthUrlOpener.containsAuthHostHint("auth_code=abc"));
+        assertTrue(AuthUrlOpener.containsAuthHostHint("cli_flow=123"));
+
+        // Plain /login marketing page without CLI/OAuth query params must not trigger auto-open.
+        assertTrue(!AuthUrlOpener.isAuthUrl("https://example.com/login"));
+        assertNull(AuthUrlOpener.findAuthUrl("Sign in at https://example.com/login if you have an account."));
+    }
 }

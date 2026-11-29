@@ -76,6 +76,7 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
         loadFiles();
         checkPendingCrashReport();
         if (!initialPermissionsRequested
+                && com.termux.app.setup.StartupPermissionsActivity.hasCompletedPermissionGate(this)
                 && com.termux.app.setup.SetupWizardActivity.isSetupCompleted(this)) {
             initialPermissionsRequested = true;
             requestManageExternalStorageIfNeeded();
@@ -131,12 +132,16 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_home);
 
-        // First launch: show the setup wizard (permissions, Termux base, Linux
-        // system, coding agents) on top of home. Home stays underneath.
-        // Do not stack Settings/permission prompts on top of the wizard here;
-        // the wizard handles storage access as step 1 and onResume handles the rest
-        // once setup is completed or skipped.
-        if (!com.termux.app.setup.SetupWizardActivity.isSetupCompleted(this)) {
+        // First launch: enforce essential permissions gate (Coding Agents, Personal AI Assistant,
+        // Storage, Notifications, Battery/APK) first, then chain cleanly into SetupWizardActivity.
+        boolean gateOk = com.termux.app.setup.StartupPermissionsActivity.hasCompletedPermissionGate(this);
+        boolean setupDone = com.termux.app.setup.SetupWizardActivity.isSetupCompleted(this);
+        if (!gateOk) {
+            initialPermissionsRequested = true;
+            Intent permIntent = new Intent(this, com.termux.app.setup.StartupPermissionsActivity.class);
+            permIntent.putExtra(com.termux.app.setup.StartupPermissionsActivity.EXTRA_CHAIN_SETUP, !setupDone);
+            startActivity(permIntent);
+        } else if (!setupDone) {
             startActivity(new Intent(this, com.termux.app.setup.SetupWizardActivity.class));
         } else {
             initialPermissionsRequested = true;
@@ -286,6 +291,28 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
         if (btnBuildApk != null) {
             btnBuildApk.setOnClickListener(v -> startOneTapAndroidBuild());
         }
+
+        View.OnClickListener openAssistantListener = v -> {
+            if (drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                drawerLayout.closeDrawer(GravityCompat.START);
+            }
+            startActivity(new Intent(this, com.termux.app.assistant.PersonalAssistantActivity.class));
+        };
+        View btnWelcomeAssistant = findViewById(R.id.btn_welcome_assistant);
+        if (btnWelcomeAssistant != null) btnWelcomeAssistant.setOnClickListener(openAssistantListener);
+        View btnDrawerAssistant = findViewById(R.id.btn_drawer_assistant);
+        if (btnDrawerAssistant != null) btnDrawerAssistant.setOnClickListener(openAssistantListener);
+
+        View.OnClickListener openCodingAgentsListener = v -> {
+            if (drawerLayout != null && drawerLayout.isDrawerOpen(GravityCompat.START)) {
+                drawerLayout.closeDrawer(GravityCompat.START);
+            }
+            startActivity(new Intent(this, com.termux.app.gui.AgentDashboardActivity.class));
+        };
+        View btnWelcomeCodingAgents = findViewById(R.id.btn_welcome_coding_agents);
+        if (btnWelcomeCodingAgents != null) btnWelcomeCodingAgents.setOnClickListener(openCodingAgentsListener);
+        View btnDrawerCodingAgents = findViewById(R.id.btn_drawer_coding_agents);
+        if (btnDrawerCodingAgents != null) btnDrawerCodingAgents.setOnClickListener(openCodingAgentsListener);
 
     }
 

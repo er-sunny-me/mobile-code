@@ -20,6 +20,9 @@
         android:protectionLevel="dangerous" />
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
@@ -36,6 +39,12 @@
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
@@ -76,6 +85,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity> <!-- First-run setup wizard: permissions, Termux base, Linux distro, agents -->
+        <activity
+            android:name=".app.setup.StartupPermissionsActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|density|screenLayout|keyboard|keyboardHidden|navigation"
+            android:exported="false"
+            android:label="App Permissions"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.ZeroCode.Home"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".app.setup.SetupWizardActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|density|screenLayout|keyboard|keyboardHidden|navigation"
@@ -166,6 +183,14 @@
             android:label="Coding Agents"
             android:resizeableActivity="true"
             android:theme="@style/Theme.ZeroCode.Home" />
+        <activity
+            android:name="com.termux.app.assistant.PersonalAssistantActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|density|screenLayout"
+            android:exported="false"
+            android:label="Personal AI Assistant"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.ZeroCode.Home"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".shared.activities.ReportActivity"
             android:documentLaunchMode="intoExisting"
@@ -282,6 +307,18 @@
             <intent-filter>
                 <action android:name="${TERMUX_PACKAGE_NAME}.RUN_COMMAND" />
             </intent-filter>
+        </service>
+        <service
+            android:name="com.termux.app.assistant.AgentAccessibilityService"
+            android:exported="true"
+            android:label="Xyz.IDE Agent Accessibility"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
         </service>
         <!--
  This (or rather, value 2.1 or higher) is needed to make the Samsung Galaxy S8 mark the

@@ -140,6 +140,9 @@ public class AndroidBuildConfigTest {
         assertTrue(content.contains("Keep code clean."));
         assertTrue(content.contains("android.aapt2FromMavenOverride"));
         assertTrue(content.contains("GitHub: user/app (main)"));
+        assertTrue(content.contains("xyzide-agent register"));
+        assertTrue(content.contains("Two-Machine Architecture & Smart Task Splitting"));
+        assertTrue(content.contains("xyzide-assist bg run"));
 
         // Second sync updates the managed block in-place without duplicating it or erasing custom notes.
         AndroidBuildConfig.syncWorkspaceAgentDocs(

@@ -120,9 +120,12 @@ public class AgentRunner {
             return;
         }
 
+        com.termux.app.RepoCompatInstaller.ensureInstalled();
         boolean inWorkshop = isWorkshopAvailable();
         lastEnvironment = inWorkshop ? Environment.UBUNTU_WORKSHOP : Environment.TERMUX;
-        String effectiveCommand = inWorkshop ? wrapForWorkshop(command) : command;
+        String trimmed = command == null ? "" : command.trim();
+        boolean alreadyWrapped = trimmed.startsWith("proot-distro login ");
+        String effectiveCommand = (inWorkshop && !alreadyWrapped) ? wrapForWorkshop(command) : command;
 
         ProcessBuilder pb = new ProcessBuilder(bash, "-lc", effectiveCommand);
         File dir = new File(cwd == null ? TermuxConstants.TERMUX_HOME_DIR_PATH : cwd);
@@ -139,11 +142,16 @@ public class AgentRunner {
         pb.environment().put("PREFIX", TermuxConstants.TERMUX_PREFIX_DIR_PATH);
         pb.environment().put("HOME", TermuxConstants.TERMUX_HOME_DIR_PATH);
         pb.environment().put("PATH", TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/"
-                + ":" + TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/applets");
+                + ":" + TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/applets"
+                + ":/system/bin:/system/xbin");
         pb.environment().put("LD_LIBRARY_PATH", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/lib");
         pb.environment().put("TMPDIR", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/tmp");
         pb.environment().put("TERM", "xterm-256color");
         pb.environment().put("LANG", "en_US.UTF-8");
+        pb.environment().put("TERMUX_PKG_NO_MIRROR_SELECT", "1");
+        pb.environment().put("DEBIAN_FRONTEND", "noninteractive");
+        pb.environment().put("CI", "1");
+        pb.environment().put("NONINTERACTIVE", "1");
         pb.redirectErrorStream(true);
 
         cancelled = false;

@@ -69,6 +69,7 @@ public class AgentDashboardActivity extends AppCompatActivity implements AgentLi
         recyclerView.setAdapter(adapter);
 
         findViewById(R.id.btn_dash_back).setOnClickListener(v -> finish());
+        findViewById(R.id.btn_dash_add_custom).setOnClickListener(v -> showCustomAgentDialog(null));
         findViewById(R.id.btn_dash_refresh).setOnClickListener(v -> {
             Toast.makeText(this, "Re-checking installed agents…", Toast.LENGTH_SHORT).show();
             refreshStatuses();
@@ -76,6 +77,17 @@ public class AgentDashboardActivity extends AppCompatActivity implements AgentLi
         findViewById(R.id.btn_dash_setup_all).setOnClickListener(v -> onSetupAll());
 
         refreshStatuses();
+        if (getIntent() != null && getIntent().getBooleanExtra("open_add_dialog", false)) {
+            showCustomAgentDialog(null);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (installRunner != null && !installRunner.isRunning()) {
+            refreshStatuses();
+        }
     }
 
     @Override
@@ -152,7 +164,11 @@ public class AgentDashboardActivity extends AppCompatActivity implements AgentLi
                 installingAgentId = null;
                 adapter.setInstalling(null);
                 agentManager.invalidateInstallCache();
-                boolean ok = exitCode == 0 && agentManager.isAgentInstalled(agent);
+                boolean ok = exitCode == 0 && (agent.binaryName == null || agent.binaryName.isEmpty()
+                        || agentManager.isAgentInstalled(agent));
+                if (ok) {
+                    agentManager.setAgentEnabled(agent.id, true);
+                }
                 Toast.makeText(AgentDashboardActivity.this,
                         ok ? agent.name + " installed." : agent.name + " install finished (exit " + exitCode + ").",
                         Toast.LENGTH_LONG).show();
@@ -206,6 +222,10 @@ public class AgentDashboardActivity extends AppCompatActivity implements AgentLi
 
     @Override
     public void onEditCommand(CLIAgentManager.CLIAgent agent) {
+        if (agent.isCustomAgent) {
+            showCustomAgentDialog(agent);
+            return;
+        }
         View content = LayoutInflater.from(this).inflate(R.layout.dialog_agent_gui_command, null);
         TextView title = content.findViewById(R.id.tv_cmd_title);
         EditText input = content.findViewById(R.id.et_cmd_value);
@@ -239,6 +259,92 @@ public class AgentDashboardActivity extends AppCompatActivity implements AgentLi
         }
 
         builder.show();
+    }
+
+    private void showCustomAgentDialog(CLIAgentManager.CLIAgent existing) {
+        View content = LayoutInflater.from(this).inflate(R.layout.dialog_create_custom_agent, null);
+        TextView title = content.findViewById(R.id.tv_custom_agent_dialog_title);
+        EditText etName = content.findViewById(R.id.et_custom_agent_name);
+        EditText etInstall = content.findViewById(R.id.et_custom_install_cmd);
+        EditText etStart = content.findViewById(R.id.et_custom_start_cmd);
+        EditText etBinary = content.findViewById(R.id.et_custom_binary_name);
+        EditText etDesc = content.findViewById(R.id.et_custom_description);
+
+        boolean editing = existing != null;
+        title.setText(editing ? "Edit Custom AI Agent" : "Add Custom AI Agent");
+        if (editing) {
+            etName.setText(existing.name);
+            etInstall.setText(existing.installCommand);
+            etStart.setText(existing.runCommandTemplate);
+            etBinary.setText(existing.binaryName);
+            etDesc.setText(existing.description);
+        }
+
+        content.findViewById(R.id.chip_preset_curl).setOnClickListener(v -> {
+            etInstall.setText("curl -fsSL https://example.com/install.sh | bash");
+            etInstall.requestFocus();
+        });
+        content.findViewById(R.id.chip_preset_npm).setOnClickListener(v -> {
+            etInstall.setText("npm install -g @org/agent-cli");
+            etInstall.requestFocus();
+        });
+        content.findViewById(R.id.chip_preset_sudo_npm).setOnClickListener(v -> {
+            etInstall.setText("sudo npm install -g @org/agent-cli");
+            etInstall.requestFocus();
+        });
+        content.findViewById(R.id.chip_preset_brew).setOnClickListener(v -> {
+            etInstall.setText("brew install agent-cli");
+            etInstall.requestFocus();
+        });
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setView(content)
+                .setPositiveButton(editing ? "Save" : "Add Agent", null)
+                .setNegativeButton("Cancel", null);
+
+        if (editing) {
+            builder.setNeutralButton("Delete", (d, w) -> {
+                agentManager.deleteCustomAgent(existing.id);
+                Toast.makeText(this, existing.name + " deleted.", Toast.LENGTH_SHORT).show();
+                refreshStatuses();
+            });
+        }
+
+        AlertDialog dialog = builder.create();
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String name = etName.getText().toString().trim();
+            String installCmd = etInstall.getText().toString().trim();
+            String startCmd = etStart.getText().toString().trim();
+            String binaryName = etBinary.getText().toString().trim();
+            String desc = etDesc.getText().toString().trim();
+
+            if (name.isEmpty()) {
+                etName.setError("Agent name is required");
+                etName.requestFocus();
+                return;
+            }
+            if (startCmd.isEmpty()) {
+                etStart.setError("Start command is required");
+                etStart.requestFocus();
+                return;
+            }
+
+            CLIAgentManager.CLIAgent saved = agentManager.saveCustomAgent(
+                    editing ? existing.id : null,
+                    name,
+                    installCmd,
+                    startCmd,
+                    binaryName,
+                    desc,
+                    editing ? existing.iconEmoji : "🤖"
+            );
+            dialog.dismiss();
+            Toast.makeText(this,
+                    (editing ? "Updated " : "Added ") + saved.name,
+                    Toast.LENGTH_SHORT).show();
+            refreshStatuses();
+        });
     }
 
     // ------------------------------------------------------------------

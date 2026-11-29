@@ -45,11 +45,15 @@ public class AIKeysPreference extends Preference {
         enabledProviderIds = new ArrayList<>();
         enabledProviders = new ArrayList<>();
         
-        for (CLIAgentManager.CLIAgent agent : CLIAgentManager.AGENTS) {
+        for (CLIAgentManager.CLIAgent agent : agentManager.getAllAgents()) {
             if (agentManager.isAgentEnabled(agent.id)) {
                 enabledProviderIds.add(agent.id);
                 enabledProviders.add(agent.name);
             }
+        }
+
+        if (enabledProviders.isEmpty()) {
+            enabledProviders.add("No agent enabled (install or toggle below)");
         }
 
         if (adapter != null) {
@@ -70,6 +74,8 @@ public class AIKeysPreference extends Preference {
         } else if (!enabledProviderIds.isEmpty()) {
             spinnerProvider.setSelection(0);
             agentManager.setSelectedAgent(enabledProviderIds.get(0));
+        } else {
+            spinnerProvider.setSelection(0);
         }
     }
 
@@ -95,6 +101,21 @@ public class AIKeysPreference extends Preference {
         etAnthropicBaseUrl.setText(agentManager.getAnthropicBaseUrl());
         etAnthropicModel.setText(agentManager.getAnthropicModel());
 
+        View btnAddCodingAgent = holder.findViewById(R.id.btn_settings_add_coding_agent);
+        if (btnAddCodingAgent != null) {
+            btnAddCodingAgent.setOnClickListener(v -> {
+                android.content.Intent i = new android.content.Intent(
+                        getContext(), com.termux.app.gui.AgentDashboardActivity.class);
+                i.putExtra("open_add_dialog", true);
+                getContext().startActivity(i);
+            });
+        }
+        View btnManageCodingAgents = holder.findViewById(R.id.btn_settings_manage_coding_agents);
+        if (btnManageCodingAgents != null) {
+            btnManageCodingAgents.setOnClickListener(v -> getContext().startActivity(
+                    new android.content.Intent(getContext(), com.termux.app.gui.AgentDashboardActivity.class)));
+        }
+
         // Setup sleek VS Code-style agent rows
         LinearLayout agentsToggleContainer = (LinearLayout) holder.findViewById(R.id.agents_toggle_container);
         if (agentsToggleContainer != null) {
@@ -114,7 +135,7 @@ public class AIKeysPreference extends Preference {
                 new int[]{Color.WHITE, 0xFFB4B8C0}
             );
 
-            for (CLIAgentManager.CLIAgent agent : CLIAgentManager.AGENTS) {
+            for (CLIAgentManager.CLIAgent agent : agentManager.getAllAgents()) {
                 LinearLayout row = new LinearLayout(ctx);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
@@ -228,8 +249,9 @@ public class AIKeysPreference extends Preference {
         });
 
         String currentId = agentManager.getSelectedAgent().id;
-        customContainer.setVisibility(currentId.equals("custom") ? View.VISIBLE : View.GONE);
-        anthropicContainer.setVisibility(currentId.equals("claude_code") ? View.VISIBLE : View.GONE);
+        boolean hasAnyEnabled = !enabledProviderIds.isEmpty();
+        customContainer.setVisibility(hasAnyEnabled && currentId.equals("custom") ? View.VISIBLE : View.GONE);
+        anthropicContainer.setVisibility(hasAnyEnabled && currentId.equals("claude_code") ? View.VISIBLE : View.GONE);
 
         etCustomCommand.addTextChangedListener(new TextWatcher() {
             @Override

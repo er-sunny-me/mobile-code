@@ -2366,7 +2366,7 @@ public class OpenCodeLink {
     // MiniJson — tiny self-contained JSON parser (pure Java, testable)
     // ==================================================================
 
-    static class MiniJson {
+    public static class MiniJson {
         private final String s;
         private int i;
 
@@ -2374,7 +2374,7 @@ public class OpenCodeLink {
             this.s = s == null ? "" : s;
         }
 
-        static Object parse(String text) {
+        public static Object parse(String text) {
             MiniJson p = new MiniJson(text);
             p.ws();
             Object v = p.value();
@@ -2383,22 +2383,22 @@ public class OpenCodeLink {
         }
 
         @SuppressWarnings("unchecked")
-        static Map<String, Object> asMap(Object o) {
+        public static Map<String, Object> asMap(Object o) {
             return o instanceof Map ? (Map<String, Object>) o : null;
         }
 
         @SuppressWarnings("unchecked")
-        static List<Object> asList(Object o) {
+        public static List<Object> asList(Object o) {
             return o instanceof List ? (List<Object>) o : null;
         }
 
-        static String str(Map<String, Object> map, String key) {
+        public static String str(Map<String, Object> map, String key) {
             if (map == null) return null;
             Object v = map.get(key);
             return v instanceof String ? (String) v : null;
         }
 
-        static String quote(String value) {
+        public static String quote(String value) {
             if (value == null) return "\"\"";
             StringBuilder sb = new StringBuilder(value.length() + 2);
             sb.append('"');

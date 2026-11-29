@@ -1,15 +1,19 @@
 package com.termux.app.browser;
 
 import android.annotation.SuppressLint;
+import android.app.DownloadManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Environment;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.ConsoleMessage;
+import android.webkit.CookieManager;
+import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -158,6 +162,37 @@ public class BrowserActivity extends AppCompatActivity {
                             isErr);
                 }
                 return super.onConsoleMessage(consoleMessage);
+            }
+        });
+
+        webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
+            if (url == null || url.trim().isEmpty()) return;
+            String fileName = URLUtil.guessFileName(url, contentDisposition, mimeType);
+            if (url.startsWith("http://") || url.startsWith("https://")) {
+                try {
+                    DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                    if (dm != null) {
+                        DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                        if (mimeType != null && !mimeType.isEmpty()) req.setMimeType(mimeType);
+                        String cookies = CookieManager.getInstance().getCookie(url);
+                        if (cookies != null && !cookies.isEmpty()) req.addRequestHeader("Cookie", cookies);
+                        if (userAgent != null && !userAgent.isEmpty()) req.addRequestHeader("User-Agent", userAgent);
+                        req.setTitle(fileName);
+                        req.setDescription("Downloading from Xyz.IDE Browser");
+                        req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                        req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName);
+                        dm.enqueue(req);
+                        Toast.makeText(this, "Downloading " + fileName + "…", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                } catch (Exception e) {
+                    appendConsole("DOWNLOAD", "DownloadManager failed: " + e.getMessage(), true);
+                }
+            }
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception e) {
+                Toast.makeText(this, "Cannot download: " + e.getMessage(), Toast.LENGTH_LONG).show();
             }
         });
     }

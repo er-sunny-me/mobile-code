@@ -257,7 +257,10 @@ public class AuthUrlOpener {
         String rest = lower.substring(schemeEnd + 3);
         int slash = rest.indexOf('/');
         String host = slash < 0 ? rest : rest.substring(0, slash);
-        String path = slash < 0 ? "" : rest.substring(slash);
+        String pathAndQuery = slash < 0 ? "" : rest.substring(slash);
+        int qIdx = pathAndQuery.indexOf('?');
+        String path = qIdx < 0 ? pathAndQuery : pathAndQuery.substring(0, qIdx);
+        String query = qIdx < 0 ? "" : pathAndQuery.substring(qIdx + 1);
         // Strip any port.
         int colon = host.indexOf(':');
         if (colon >= 0) host = host.substring(0, colon);
@@ -267,8 +270,8 @@ public class AuthUrlOpener {
                 // Antigravity / Google sign-in (device-evidenced).
                 return path.startsWith("/o/oauth2/");
             case "github.com":
-                // GitHub device login (Copilot CLI / gh auth).
-                return path.startsWith("/login/device");
+                // GitHub device / OAuth login (Copilot CLI / gh auth).
+                return path.startsWith("/login/device") || path.startsWith("/login/oauth");
             case "claude.ai":
             case "console.anthropic.com":
                 // Claude Code OAuth.
@@ -290,8 +293,40 @@ public class AuthUrlOpener {
                 if (host.endsWith(".amazonaws.com")) {
                     return path.contains("oauth") || path.contains("authorize");
                 }
-                return false;
+                return isGenericCliAuthUrl(path, query);
         }
+    }
+
+    /**
+     * Match generic CLI login / OAuth URLs on any custom agent domain (e.g.
+     * {@code https://freebuff.com/login?auth_code=...&cli_flow=...}) without matching
+     * ordinary documentation, repo, or search links.
+     */
+    private static boolean isGenericCliAuthUrl(String path, String query) {
+        if (path == null || path.isEmpty() || "/".equals(path)) return false;
+        if (path.endsWith("/login/device") || path.contains("/login/device/")
+                || path.endsWith("/device/auth") || path.contains("/oauth/authorize")
+                || path.contains("/oauth2/authorize") || path.endsWith("/cli/login")
+                || path.endsWith("/auth/cli") || path.endsWith("/login/cli")) {
+            return true;
+        }
+        boolean looksLikeAuthPath = path.equals("/login") || path.startsWith("/login/")
+                || path.equals("/auth") || path.startsWith("/auth/")
+                || path.contains("/oauth") || path.equals("/authorize")
+                || path.startsWith("/authorize/") || path.equals("/device")
+                || path.startsWith("/device/") || path.startsWith("/cli-login")
+                || path.startsWith("/sso");
+        if (!looksLikeAuthPath || query == null || query.isEmpty()) return false;
+        return query.contains("auth_code=")
+                || query.contains("cli_flow=")
+                || query.contains("user_code=")
+                || query.contains("device_code=")
+                || query.contains("client_id=")
+                || query.contains("response_type=")
+                || query.contains("redirect_uri=")
+                || query.contains("code_challenge=")
+                || query.contains("oauth_token=")
+                || query.contains("login_challenge=");
     }
 
     // ------------------------------------------------------------------
@@ -335,11 +370,19 @@ public class AuthUrlOpener {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             context.startActivity(intent);
-        } catch (Exception e) {
-            // No browser / launch refused: the URL stays visible in the
-            // output for manual copy, and — not being remembered — a
-            // later scan or an explicit Sign-in tap can retry it.
-            return false;
+        } catch (Exception externalErr) {
+            try {
+                Intent fallback = new Intent();
+                fallback.setClassName(context, "com.termux.app.browser.BrowserActivity");
+                fallback.putExtra("url", url);
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                context.startActivity(fallback);
+            } catch (Exception ignored) {
+                // No browser / launch refused: the URL stays visible in the
+                // output for manual copy, and — not being remembered — a
+                // later scan or an explicit Sign-in tap can retry it.
+                return false;
+            }
         }
         synchronized (AuthUrlOpener.class) {
             openedUrls.add(url);
@@ -391,6 +434,7 @@ public class AuthUrlOpener {
     private static final String[] AUTH_HOST_HINTS = {
             "accounts.google.com",
             "github.com/login/device",
+            "github.com/login/oauth",
             "claude.ai/oauth",
             "console.anthropic.com",
             "auth.openai.com",
@@ -400,6 +444,10 @@ public class AuthUrlOpener {
             "auth.x.ai",
             ".amazonaws.com/oauth",
             ".amazonaws.com/authorize",
+            "auth_code=",
+            "cli_flow=",
+            "user_code=",
+            "device_code=",
     };
 
     /** True when any known auth host shows up in {@code text} at all. */

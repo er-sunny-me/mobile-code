@@ -129,6 +129,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
      */
     View mTermuxActivityBottomSpaceView;
 
+    /** The terminal sheet dim layer, also toggled from the overflow menu. */
+    private View dimOverlay;
+
     /**
      * The terminal extra keys view.
      */
@@ -238,7 +241,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         setMargins();
 
         mTermuxActivityRootView = findViewById(R.id.activity_termux_root_view);
-        View dimOverlay = findViewById(R.id.view_dim_overlay);
+        dimOverlay = findViewById(R.id.view_dim_overlay);
         if (dimOverlay != null) {
             dimOverlay.setOnClickListener(v -> finish());
         }
@@ -263,28 +266,32 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         // Initialize AI Chat UI Manager
         mAiChatManager = new com.termux.app.terminal.AIChatManager(this);
 
-        if (getIntent() != null && com.termux.app.build.DebugCrashReporterConfig.ACTION_FIX_CRASH.equals(getIntent().getAction())) {
-            mAiChatManager.handleCrashFixRequest(
-                    getIntent().getStringExtra("crash_package"),
-                    getIntent().getStringExtra("workspace"));
+        if (getIntent() != null) {
+            if ("com.xyzide.app.INSTALL_AGENT".equals(getIntent().getAction())) {
+                String agentId = getIntent().getStringExtra("agent_id");
+                if (agentId != null && mAiChatManager != null) {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                        if (!isFinishing() && mAiChatManager != null) {
+                            mAiChatManager.installAgent(agentId);
+                        }
+                    }, 900);
+                }
+            } else if (com.termux.app.build.DebugCrashReporterConfig.ACTION_FIX_CRASH.equals(getIntent().getAction())) {
+                mAiChatManager.handleCrashFixRequest(
+                        getIntent().getStringExtra("crash_package"),
+                        getIntent().getStringExtra("workspace"));
+            }
         }
         
         checkAiPermissionSetup();
 
-        setPickImageButtonView();
-
-        // ZeroCode Studio: Close Terminal Button
-        View btnCloseTerminal = findViewById(R.id.btn_close_terminal);
-        if (btnCloseTerminal != null) {
-            btnCloseTerminal.setOnClickListener(v -> finish());
+        // Overflow menu keeping secondary terminal actions clean and easy to read
+        View btnMoreTerminal = findViewById(R.id.btn_more_terminal);
+        if (btnMoreTerminal != null) {
+            btnMoreTerminal.setOnClickListener(this::showTerminalOverflowMenu);
         }
 
-        // VS Code Terminal Panel: Open Built-in WebView Browser
-        View btnBrowserTerminal = findViewById(R.id.btn_browser_terminal);
-        if (btnBrowserTerminal != null) {
-            btnBrowserTerminal.setOnClickListener(v ->
-                    startActivity(new Intent(this, com.termux.app.browser.BrowserActivity.class)));
-        }
+        updateAssistantHeaderMode(getIntent());
 
         // VS Code Terminal Panel: Toggle Soft Keyboard Button
         View btnKeyboardTerminal = findViewById(R.id.btn_keyboard_terminal);
@@ -305,19 +312,11 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 }
             });
         }
-        
-        // ZeroCode Studio: Full Screen Terminal Button
-        View btnFullscreenTerminal = findViewById(R.id.btn_fullscreen_terminal);
-        if (btnFullscreenTerminal != null) {
-            btnFullscreenTerminal.setOnClickListener(v -> {
-                if (dimOverlay != null) {
-                    if (dimOverlay.getVisibility() == View.VISIBLE) {
-                        dimOverlay.setVisibility(View.GONE);
-                    } else {
-                        dimOverlay.setVisibility(View.VISIBLE);
-                    }
-                }
-            });
+
+        View btnFullscreen = findViewById(R.id.btn_fullscreen_terminal);
+        if (btnFullscreen != null) {
+            btnFullscreen.setOnClickListener(v -> toggleTerminalFullscreen());
+            refreshFullscreenControl();
         }
 
         registerForContextMenu(mTerminalView);
@@ -374,6 +373,7 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        updateAssistantHeaderMode(intent);
         
         if ("com.xyzide.app.INSTALL_AGENT".equals(intent.getAction())) {
             String agentId = intent.getStringExtra("agent_id");
@@ -397,6 +397,94 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         }
     }
 
+    private void showTerminalOverflowMenu(View anchor) {
+        com.termux.app.assistant.PersonalAssistantManager paMgr =
+                new com.termux.app.assistant.PersonalAssistantManager(this);
+        com.termux.app.assistant.PersonalAssistantManager.AssistantEngine defaultEngine =
+                paMgr.getActiveEngine();
+
+        android.widget.PopupMenu menu = new android.widget.PopupMenu(this, anchor);
+        menu.getMenu().add(0, 8, 0, "Start " + defaultEngine.name + " (Default)");
+        menu.getMenu().add(0, 1, 1, "Personal AI Assistant Setup");
+        menu.getMenu().add(0, 2, 2, "Coding Agents Manager");
+        menu.getMenu().add(0, 3, 3, "Built-in Browser");
+        menu.getMenu().add(0, 4, 4, "Attach Image");
+        menu.getMenu().add(0, 5, 5, "Settings");
+        menu.getMenu().add(0, 6, 6, "Close Terminal");
+        menu.setOnMenuItemClickListener(item -> {
+            switch (item.getItemId()) {
+                case 8:
+                    String launchCmd = paMgr.buildLaunchCommand(defaultEngine, "", false);
+                    com.termux.app.assistant.PersonalAssistantManager.AssistantConfig cfg = paMgr.getConfig();
+                    Intent runIntent = new Intent(this, TermuxActivity.class);
+                    runIntent.putExtra("com.xyzide.execute.cwd", cfg.workspacePath);
+                    runIntent.putExtra("com.xyzide.execute.command", launchCmd);
+                    runIntent.putExtra("com.xyzide.execute.new_tab", true);
+                    runIntent.putExtra("com.xyzide.execute.is_assistant", true);
+                    runIntent.putExtra("com.xyzide.execute.tab_title", defaultEngine.name);
+                    startActivity(runIntent);
+                    return true;
+                case 1:
+                    startActivity(new Intent(this, com.termux.app.assistant.PersonalAssistantActivity.class));
+                    return true;
+                case 2:
+                    startActivity(new Intent(this, com.termux.app.gui.AgentDashboardActivity.class));
+                    return true;
+                case 3:
+                    startActivity(new Intent(this, com.termux.app.browser.BrowserActivity.class));
+                    return true;
+                case 4:
+                    Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+                    pick.setType("image/*");
+                    startActivityForResult(pick, REQUEST_CODE_PICK_IMAGE);
+                    return true;
+                case 5:
+                    startActivity(new Intent(this, com.termux.app.activities.SettingsActivity.class));
+                    return true;
+                case 6:
+                    finish();
+                    return true;
+                default:
+                    return false;
+            }
+        });
+        menu.show();
+    }
+
+    private void toggleTerminalFullscreen() {
+        if (dimOverlay == null) return;
+        dimOverlay.setVisibility(dimOverlay.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+        refreshFullscreenControl();
+    }
+
+    private void refreshFullscreenControl() {
+        View control = findViewById(R.id.btn_fullscreen_terminal);
+        if (!(control instanceof ImageButton)) return;
+        boolean full = dimOverlay != null && dimOverlay.getVisibility() != View.VISIBLE;
+        ImageButton button = (ImageButton) control;
+        button.setImageResource(full ? R.drawable.ic_term_restore : R.drawable.ic_term_fullscreen);
+        button.setContentDescription(full ? "Restore half-sheet terminal" : "Expand terminal");
+    }
+
+    private void updateAssistantHeaderMode(Intent intent) {
+        View tabCli = findViewById(R.id.tab_terminal);
+        View spinner = findViewById(R.id.chat_provider_spinner);
+        android.widget.TextView badge = findViewById(R.id.tv_term_assistant_badge);
+        boolean isAssistant = intent != null && intent.getBooleanExtra("com.xyzide.execute.is_assistant", false);
+        if (mAiChatManager != null) mAiChatManager.setAssistantMode(isAssistant);
+        if (tabCli != null) tabCli.setVisibility(isAssistant ? View.GONE : View.VISIBLE);
+        if (spinner != null) spinner.setVisibility(isAssistant ? View.GONE : View.VISIBLE);
+        if (badge != null) {
+            badge.setVisibility(isAssistant ? View.VISIBLE : View.GONE);
+            if (isAssistant) {
+                String title = intent.getStringExtra("com.xyzide.execute.tab_title");
+                badge.setText(title != null && !title.trim().isEmpty() ? title.trim() : "Personal AI Assistant");
+                badge.setOnClickListener(v ->
+                        startActivity(new Intent(this, com.termux.app.assistant.PersonalAssistantActivity.class)));
+            }
+        }
+    }
+
     @Override
     public void onResume() {
         super.onResume();
@@ -410,6 +498,9 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
 
         if (mTermuxTerminalViewClient != null)
             mTermuxTerminalViewClient.onResume();
+
+        if (mAiChatManager != null)
+            mAiChatManager.refreshAgentSpinner();
 
         // Check if a crash happened on last run of the app or if a plugin crashed and show a
         // notification with the crash details if it did
@@ -452,6 +543,10 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         super.onDestroy();
 
         Logger.logDebug(LOG_TAG, "onDestroy");
+
+        if (mAiChatManager != null) {
+            mAiChatManager.destroy();
+        }
 
         if (mIsInvalidState) return;
 
@@ -687,19 +782,6 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
     }
 
 
-
-
-
-    private void setPickImageButtonView() {
-        View btnPickImage = findViewById(R.id.btn_pick_image);
-        if (btnPickImage != null) {
-            btnPickImage.setOnClickListener(v -> {
-                Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                intent.setType("image/*");
-                startActivityForResult(intent, REQUEST_CODE_PICK_IMAGE);
-            });
-        }
-    }
 
 
 

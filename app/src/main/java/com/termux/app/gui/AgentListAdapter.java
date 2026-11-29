@@ -88,6 +88,10 @@ public class AgentListAdapter extends RecyclerView.Adapter<AgentListAdapter.Hold
             holder.status.setText("REINSTALL");
             holder.status.setBackgroundResource(R.drawable.bg_badge_missing);
             holder.status.setTextColor(holder.status.getResources().getColor(R.color.zc_badge_missing_text));
+        } else if (agent.isCustomAgent && (agent.binaryName == null || agent.binaryName.trim().isEmpty())) {
+            holder.status.setText("CUSTOM");
+            holder.status.setBackgroundResource(R.drawable.bg_badge_installed);
+            holder.status.setTextColor(holder.status.getResources().getColor(R.color.zc_badge_installed_text));
         } else {
             holder.status.setText("NOT INSTALLED");
             holder.status.setBackgroundResource(R.drawable.bg_badge_missing);
@@ -100,7 +104,7 @@ public class AgentListAdapter extends RecyclerView.Adapter<AgentListAdapter.Hold
         boolean canInstall = !installing
                 && !agent.id.equals("custom")
                 && agent.installCommand != null
-                && !agent.installCommand.isEmpty()
+                && !agent.installCommand.trim().isEmpty()
                 && !status.installed;
         holder.installButton.setVisibility(canInstall ? View.VISIBLE : View.GONE);
         holder.installButton.setEnabled(canInstall);
@@ -111,13 +115,15 @@ public class AgentListAdapter extends RecyclerView.Adapter<AgentListAdapter.Hold
             holder.installButton.setOnClickListener(null);
         }
 
-        // Login: needs the binary present and an interactive terminal for OAuth / API keys.
+        // Login / Open: needs the binary present (or a custom start command) and an interactive terminal.
         boolean canLogin = !installing
                 && !agent.id.equals("custom")
-                && status.installed
-                && CLIAgentManager.needsLogin(agent);
+                && (agent.isCustomAgent
+                        ? (agent.runCommandTemplate != null && !agent.runCommandTemplate.trim().isEmpty())
+                        : (status.installed && CLIAgentManager.needsLogin(agent)));
         holder.loginButton.setVisibility(canLogin ? View.VISIBLE : View.GONE);
         if (canLogin) {
+            holder.loginButton.setText(agent.isCustomAgent ? "Open" : "Login");
             holder.loginButton.setOnClickListener(v -> listener.onLogin(agent));
         } else {
             holder.loginButton.setOnClickListener(null);
@@ -135,15 +141,30 @@ public class AgentListAdapter extends RecyclerView.Adapter<AgentListAdapter.Hold
             holder.defaultButton.setOnClickListener(v -> listener.onUseInChat(agent));
         }
 
+        holder.commandButton.setText(agent.isCustomAgent ? "Edit" : "Command");
         holder.commandButton.setOnClickListener(v -> listener.onEditCommand(agent));
 
-        // Show the exact command the chat screen will run, so a wrong flag is visible,
-        // plus where the binary was actually found (kills "install loop" confusion).
+        // Show the exact command the chat/terminal screen will run, plus binary path if detected.
         String command = agent.id.equals("custom")
                 ? manager.getCustomCommand()
-                : manager.getGuiCommand(agent);
+                : (agent.isCustomAgent ? agent.runCommandTemplate : manager.getGuiCommand(agent));
         String location = status.foundPath;
-        if (command == null || command.trim().isEmpty()) {
+        if (agent.isCustomAgent) {
+            holder.commandPreview.setVisibility(View.VISIBLE);
+            StringBuilder preview = new StringBuilder();
+            if (command != null && !command.trim().isEmpty()) {
+                preview.append("start: ").append(command.trim());
+            }
+            if (agent.installCommand != null && !agent.installCommand.trim().isEmpty()) {
+                if (preview.length() > 0) preview.append('\n');
+                preview.append("install: ").append(agent.installCommand.trim());
+            }
+            if (status.installed && location != null) {
+                if (preview.length() > 0) preview.append('\n');
+                preview.append("✓ ").append(location);
+            }
+            holder.commandPreview.setText(preview.length() > 0 ? preview.toString() : "tap Edit to configure");
+        } else if (command == null || command.trim().isEmpty()) {
             holder.commandPreview.setVisibility(View.VISIBLE);
             holder.commandPreview.setText(manager.hasCustomGuiCommand(agent.id)
                     ? "no GUI command set — opens in terminal"

@@ -28,10 +28,10 @@
 
             <ImageView
                 android:id="@android:id/icon"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
                 android:layout_marginEnd="14dp"
-                android:visibility="gone" />
+                android:scaleType="fitCenter" />
 
             <LinearLayout
                 android:layout_width="0dp"

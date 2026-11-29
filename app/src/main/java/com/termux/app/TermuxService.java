@@ -119,6 +119,8 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
         runStartForeground();
 
+        com.termux.app.assistant.AssistantBridgeServer.ensureStarted(this);
+
         SystemEventReceiver.registerPackageUpdateEvents(this);
     }
 
@@ -170,6 +172,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
         Logger.logVerbose(LOG_TAG, "onDestroy");
 
         TermuxShellUtils.clearTermuxTMPDIR(true);
+        com.termux.app.assistant.AssistantBridgeServer.stop();
 
         actionReleaseWakeLock(false);
         if (!mWantsToStop)

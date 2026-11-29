@@ -26,21 +26,21 @@
         android:elevation="16dp"
         android:orientation="vertical">
 
-        <!-- VS Code-style Terminal Panel Header -->
+        <!-- Clean Terminal Panel Header (minimal & spacious) -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="52dp"
             android:background="#252526"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="8dp">
+            android:paddingHorizontal="10dp">
 
-            <!-- Active Terminal Tab -->
+            <!-- Active Coding Terminal Badge (hidden in Personal Assistant mode) -->
             <LinearLayout
                 android:id="@+id/tab_terminal"
                 android:layout_width="wrap_content"
                 android:layout_height="34dp"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:background="@drawable/vsc_panel_tab_bg"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
@@ -51,14 +51,14 @@
                     android:layout_height="15dp"
                     android:layout_marginEnd="5dp"
                     android:src="@drawable/ic_terminal"
-                    app:tint="#007ACC" />
+                    app:tint="#38BDF8" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="CLI"
                     android:textColor="#E0E0E0"
-                    android:textSize="11sp"
+                    android:textSize="11.5sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
@@ -66,90 +66,85 @@
                 android:id="@+id/chat_provider_spinner"
                 android:layout_width="0dp"
                 android:layout_height="36dp"
-                android:layout_marginEnd="6dp"
+                android:layout_marginEnd="8dp"
                 android:layout_weight="1"
                 android:background="@drawable/bg_ai_spinner"
+                android:minWidth="0dp"
                 android:paddingHorizontal="10dp"
                 android:popupBackground="#252526"
                 android:spinnerMode="dropdown" />
 
-            <!-- New Terminal Tab -->
-            <ImageButton
-                android:id="@+id/btn_new_session_terminal"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginHorizontal="1.5dp"
-                android:background="@drawable/bg_term_action_btn"
-                android:contentDescription="New terminal tab"
-                android:padding="6.5dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_term_new"
-                app:tint="#CCCCCC" />
+            <!-- Spacious Personal AI Assistant Mode Header (replaces CLI + spinner) -->
+            <TextView
+                android:id="@+id/tv_term_assistant_badge"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_ai_spinner"
+                android:drawableStart="@drawable/ic_assistant_bot"
+                android:drawablePadding="8dp"
+                android:ellipsize="end"
+                android:gravity="center_vertical"
+                android:maxLines="1"
+                android:paddingHorizontal="12dp"
+                android:text="Personal AI Assistant"
+                android:textColor="#A5F3FC"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
 
-            <!-- Toggle Soft Keyboard (helpful in TUIs like OpenCode) -->
+            <!-- Toggle Soft Keyboard -->
             <ImageButton
                 android:id="@+id/btn_keyboard_terminal"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginHorizontal="1.5dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="1dp"
                 android:background="@drawable/bg_term_action_btn"
                 android:contentDescription="Toggle keyboard"
-                android:padding="6.5dp"
+                android:padding="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_term_keyboard"
                 app:tint="#E0E0E0" />
 
-            <!-- Open Built-in WebView Browser -->
-            <ImageButton
-                android:id="@+id/btn_browser_terminal"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginHorizontal="1.5dp"
-                android:background="@drawable/bg_term_action_btn"
-                android:contentDescription="Open browser"
-                android:padding="6.5dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_browser_globe"
-                app:tint="#38BDF8" />
-
-            <!-- Attach Image -->
-            <ImageButton
-                android:id="@+id/btn_pick_image"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginHorizontal="1.5dp"
-                android:background="@drawable/bg_term_action_btn"
-                android:contentDescription="Attach image"
-                android:padding="6.5dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_term_image"
-                app:tint="#4FC1FF" />
-
-            <!-- Toggle Fullscreen -->
+            <!-- Fullscreen toggle stays directly on the terminal toolbar. -->
             <ImageButton
                 android:id="@+id/btn_fullscreen_terminal"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginHorizontal="1.5dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="1dp"
                 android:background="@drawable/bg_term_action_btn"
-                android:contentDescription="Toggle fullscreen"
-                android:padding="6.5dp"
+                android:contentDescription="Expand terminal"
+                android:padding="9dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/ic_term_fullscreen"
+                app:tint="#E0E0E0" />
+
+            <!-- New Terminal Tab -->
+            <ImageButton
+                android:id="@+id/btn_new_session_terminal"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginHorizontal="1dp"
+                android:background="@drawable/bg_term_action_btn"
+                android:contentDescription="New terminal tab"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_term_new"
                 app:tint="#CCCCCC" />
 
-            <!-- Close Terminal -->
+            <!-- Clean Overflow Menu for Assistant, Agents, Browser, Image, Fullscreen, Settings, Close -->
             <ImageButton
-                android:id="@+id/btn_close_terminal"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
-                android:layout_marginStart="1.5dp"
+                android:id="@+id/btn_more_terminal"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="1dp"
                 android:background="@drawable/bg_term_action_btn"
-                android:contentDescription="Close terminal"
-                android:padding="6.5dp"
+                android:contentDescription="More options"
+                android:padding="9dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_term_close"
-                app:tint="#F48771" />
+                android:src="@drawable/ic_more_vert"
+                app:tint="#E0E0E0" />
         </LinearLayout>
 
         <!-- VS Code Accent Divider -->

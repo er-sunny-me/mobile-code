@@ -120,6 +120,36 @@
 
     </FrameLayout>
 
+    <!-- Coding Agents & Add Custom Agent -->
+    <Button
+        android:id="@+id/btn_drawer_coding_agents"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:backgroundTint="#1E293B"
+        android:drawableStart="@drawable/ic_coding_agents"
+        android:drawablePadding="8dp"
+        android:textColor="#4FC1FF"
+        android:text="Coding Agents (+ Add)"
+        android:padding="12dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="8dp"
+        android:textAllCaps="false" />
+
+    <!-- Personal AI Assistant -->
+    <Button
+        android:id="@+id/btn_drawer_assistant"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:backgroundTint="#1E293B"
+        android:drawableStart="@drawable/ic_assistant_bot"
+        android:drawablePadding="8dp"
+        android:textColor="#A5F3FC"
+        android:text="Personal AI Assistant"
+        android:padding="12dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="8dp"
+        android:textAllCaps="false" />
+
     <!-- One-Tap Build & Install APK -->
     <Button
         android:id="@+id/btn_build_install_apk"

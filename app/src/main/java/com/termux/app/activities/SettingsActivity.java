@@ -35,6 +35,9 @@ public class SettingsActivity extends AppCompatActivity {
         AppCompatActivityUtils.setNightMode(this, NightMode.getAppNightMode().getName(), true);
 
         setContentView(R.layout.activity_settings);
+        // Termux's base theme uses a red system status bar; Settings uses the same
+        // near-black surface as its toolbar and list instead.
+        getWindow().setStatusBarColor(0xFF0D0D10);
         if (savedInstanceState == null) {
             getSupportFragmentManager()
                 .beginTransaction()
@@ -47,6 +50,7 @@ public class SettingsActivity extends AppCompatActivity {
         if (toolbar != null) {
             toolbar.setBackgroundColor(0xFF0D0D10);
             toolbar.setTitleTextColor(0xFFF3F4F6);
+            toolbar.setElevation(0f);
         }
         AppCompatActivityUtils.setShowBackButtonInActionBar(this, true);
     }
@@ -72,6 +76,7 @@ public class SettingsActivity extends AppCompatActivity {
                     configureTermuxFloatPreference(context);
                     configureTermuxTaskerPreference(context);
                     configureTermuxWidgetPreference(context);
+                    configureAssistantAndAgentsPreferences();
                     configureSyncWorkshopPreference(context);
                     configureSetupWizardPreference(context);
                     configureAboutPreference(context);
@@ -142,6 +147,21 @@ public class SettingsActivity extends AppCompatActivity {
                 TermuxWidgetAppSharedPreferences preferences = TermuxWidgetAppSharedPreferences.build(context, false);
                 // If failed to get app preferences, then likely app is not installed, so do not show its preference
                 termuxWidgetPreference.setVisible(preferences != null);
+            }
+        }
+
+        private void configureAssistantAndAgentsPreferences() {
+            Preference paPref = findPreference("personal_assistant");
+            if (paPref != null) {
+                paPref.setOnPreferenceClickListener(preference -> {
+                    if (getActivity() != null) {
+                        getActivity().runOnUiThread(() ->
+                                getActivity().startActivity(new android.content.Intent(
+                                        getActivity(),
+                                        com.termux.app.assistant.PersonalAssistantActivity.class)));
+                    }
+                    return true;
+                });
             }
         }
 

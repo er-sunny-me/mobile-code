@@ -96,6 +96,8 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         String cwdToCd = intent.getStringExtra("com.xyzide.execute.cwd");
         String fileToRun = intent.getStringExtra("com.xyzide.execute.file_to_run");
         String commandToRun = intent.getStringExtra("com.xyzide.execute.command");
+        boolean openNewTab = intent.getBooleanExtra("com.xyzide.execute.new_tab", false);
+        String tabTitle = intent.getStringExtra("com.xyzide.execute.tab_title");
         
         if (cwdToCd != null || fileToRun != null || commandToRun != null) {
             TerminalSession session = mActivity.getCurrentSession();
@@ -111,45 +113,58 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                         ? CLIAgentManager.findRunningAgentIdForSessionPid(session.getPid())
                         : null;
                 if (runningAgentId != null) {
-                    CLIAgentManager.CLIAgent running = CLIAgentManager.findAgent(runningAgentId);
-                    String targetOpenCodeSid = "opencode".equals(runningAgentId)
-                            ? CLIAgentManager.extractSessionFlagArg(commandToRun) : null;
-                    String attachedOpenCodeSid = "opencode".equals(runningAgentId)
-                            ? CLIAgentManager.getOpenCodeAttachedSessionIdInSession(session.getPid()) : null;
-                    if ("opencode".equals(runningAgentId)
-                            && targetOpenCodeSid != null
-                            && !targetOpenCodeSid.equals(attachedOpenCodeSid)) {
-                        // The current terminal is either standalone or attached to a
-                        // different/empty OpenCode session; open a fresh linked tab
-                        // attached to the GUI's exact session so all GUI messages
-                        // show immediately in the CLI.
-                        addNewSession(false, "OpenCode");
+                    if (openNewTab && commandToRun != null) {
+                        addNewSession(false, (tabTitle != null && !tabTitle.isEmpty()) ? tabTitle : "Assistant");
                         final String cwdExec = cwdToCd;
                         final String fileExec = fileToRun;
                         final String cmdExec = commandToRun;
                         authScanHandler.postDelayed(() -> {
-                            TerminalSession linked = mActivity.getCurrentSession();
-                            if (linked != null) {
-                                writeExecuteCommands(linked, cwdExec, fileExec, cmdExec);
+                            TerminalSession freshTab = mActivity.getCurrentSession();
+                            if (freshTab != null) {
+                                writeExecuteCommands(freshTab, cwdExec, fileExec, cmdExec);
                             }
                         }, 300);
-                        mActivity.showToast("🔗 Opened linked OpenCode session in new tab", false);
-                    } else if ("opencode".equals(runningAgentId)
-                            && OpenCodeLink.isServerUp()
-                            && CLIAgentManager.isStandaloneOpenCodeTuiInSession(session.getPid())) {
-                        // A standalone TUI can never join the shared
-                        // session — say so plainly, with the way out,
-                        // instead of the generic "already running" line
-                        // that leaves the user assuming GUI↔CLI sync
-                        // that isn't happening.
-                        mActivity.showToast("⚡ This OpenCode window is a separate session — "
-                                + "it is NOT synced with the GUI chat. Close this TUI and reopen "
-                                + "the terminal to join the shared session.",
-                                true);
                     } else {
-                        mActivity.showToast("⚡ " + (running != null ? running.name : "Agent")
-                                + " is already running in this terminal — not sending commands again",
-                                true);
+                        CLIAgentManager.CLIAgent running = CLIAgentManager.findAgent(runningAgentId);
+                        String targetOpenCodeSid = "opencode".equals(runningAgentId)
+                                ? CLIAgentManager.extractSessionFlagArg(commandToRun) : null;
+                        String attachedOpenCodeSid = "opencode".equals(runningAgentId)
+                                ? CLIAgentManager.getOpenCodeAttachedSessionIdInSession(session.getPid()) : null;
+                        if ("opencode".equals(runningAgentId)
+                                && targetOpenCodeSid != null
+                                && !targetOpenCodeSid.equals(attachedOpenCodeSid)) {
+                            // The current terminal is either standalone or attached to a
+                            // different/empty OpenCode session; open a fresh linked tab
+                            // attached to the GUI's exact session so all GUI messages
+                            // show immediately in the CLI.
+                            addNewSession(false, "OpenCode");
+                            final String cwdExec = cwdToCd;
+                            final String fileExec = fileToRun;
+                            final String cmdExec = commandToRun;
+                            authScanHandler.postDelayed(() -> {
+                                TerminalSession linked = mActivity.getCurrentSession();
+                                if (linked != null) {
+                                    writeExecuteCommands(linked, cwdExec, fileExec, cmdExec);
+                                }
+                            }, 300);
+                            mActivity.showToast("🔗 Opened linked OpenCode session in new tab", false);
+                        } else if ("opencode".equals(runningAgentId)
+                                && OpenCodeLink.isServerUp()
+                                && CLIAgentManager.isStandaloneOpenCodeTuiInSession(session.getPid())) {
+                            // A standalone TUI can never join the shared
+                            // session — say so plainly, with the way out,
+                            // instead of the generic "already running" line
+                            // that leaves the user assuming GUI↔CLI sync
+                            // that isn't happening.
+                            mActivity.showToast("⚡ This OpenCode window is a separate session — "
+                                    + "it is NOT synced with the GUI chat. Close this TUI and reopen "
+                                    + "the terminal to join the shared session.",
+                                    true);
+                        } else {
+                            mActivity.showToast("⚡ " + (running != null ? running.name : "Agent")
+                                    + " is already running in this terminal — not sending commands again",
+                                    true);
+                        }
                     }
                 } else {
                     writeExecuteCommands(session, cwdToCd, fileToRun, commandToRun);
@@ -158,6 +173,8 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             intent.removeExtra("com.xyzide.execute.cwd"); // Consume it so it only runs once
             intent.removeExtra("com.xyzide.execute.file_to_run");
             intent.removeExtra("com.xyzide.execute.command");
+            intent.removeExtra("com.xyzide.execute.new_tab");
+            intent.removeExtra("com.xyzide.execute.tab_title");
         }
     }
 

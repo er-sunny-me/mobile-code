@@ -251,10 +251,38 @@
                 android:id="@+id/btn_welcome_terminal"
                 android:layout_width="240dp"
                 android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
                 android:backgroundTint="#2D2D30"
                 android:text="Open CLI Terminal"
                 android:textAllCaps="false"
                 android:textColor="#4FC1FF"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btn_welcome_coding_agents"
+                android:layout_width="240dp"
+                android:layout_height="44dp"
+                android:layout_marginBottom="10dp"
+                android:backgroundTint="#1E293B"
+                android:drawableStart="@drawable/ic_coding_agents"
+                android:drawablePadding="8dp"
+                android:paddingHorizontal="14dp"
+                android:text="Coding Agents (+ Add)"
+                android:textAllCaps="false"
+                android:textColor="#4FC1FF"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btn_welcome_assistant"
+                android:layout_width="240dp"
+                android:layout_height="44dp"
+                android:backgroundTint="#1E293B"
+                android:drawableStart="@drawable/ic_assistant_bot"
+                android:drawablePadding="8dp"
+                android:paddingHorizontal="14dp"
+                android:text="Personal AI Assistant"
+                android:textAllCaps="false"
+                android:textColor="#A5F3FC"
                 android:textSize="13sp" />
         </LinearLayout>
 

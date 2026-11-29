@@ -55,20 +55,28 @@ public class SetupWizardActivity extends AppCompatActivity {
     private static final String STEP_BOOTSTRAP = "bootstrap";
     private static final String STEP_DISTRO = "distro";
     private static final String STEP_AGENTS = "agents";
+    private static final String STEP_ASSISTANTS = "assistants";
 
     private final List<SetupStep> steps = new ArrayList<>();
     private SetupStepAdapter adapter;
     private SetupAgentAdapter agentAdapter;
+    private SetupAgentAdapter assistantAdapter;
     private CLIAgentManager cliManager;
+    private com.termux.app.assistant.PersonalAssistantManager assistantManager;
     private TextView logView;
     private ScrollView logScroll;
     private TextView tvLogToggle;
     private TextView btnStart;
     private TextView btnSkip;
     private TextView tvDistroDetail;
+    private TextView tvLinuxSelectedBadge, tvLinuxChevron;
+    private TextView tvCodingSelectedBadge, tvCodingChevron;
+    private TextView tvAssistantSelectedBadge, tvAssistantChevron;
+    private View panelLinuxOptions, panelCodingOptions, panelAssistantOptions;
     private View distroUbuntu;
     private View distroDebian;
     private View distroAlpine;
+    private View distroArch;
 
     private String selectedDistro = "ubuntu";
     private final AtomicBoolean running = new AtomicBoolean(false);
@@ -90,22 +98,49 @@ public class SetupWizardActivity extends AppCompatActivity {
 
         selectedDistro = CLIAgentManager.getWorkshopDistro(this);
         cliManager = new CLIAgentManager(this);
+        assistantManager = new com.termux.app.assistant.PersonalAssistantManager(this);
 
         RecyclerView recyclerView = findViewById(R.id.recycler_setup_steps);
         recyclerView.setLayoutManager(new LinearLayoutManager(this));
         adapter = new SetupStepAdapter();
         recyclerView.setAdapter(adapter);
 
-        // Coding-agent picker: every available agent, checkbox syncs with the
-        // dashboard/chat enabled flags so the choice sticks everywhere.
+        tvLinuxSelectedBadge = findViewById(R.id.tv_linux_selected_badge);
+        tvLinuxChevron = findViewById(R.id.tv_linux_chevron);
+        tvCodingSelectedBadge = findViewById(R.id.tv_coding_selected_badge);
+        tvCodingChevron = findViewById(R.id.tv_coding_chevron);
+        tvAssistantSelectedBadge = findViewById(R.id.tv_assistant_selected_badge);
+        tvAssistantChevron = findViewById(R.id.tv_assistant_chevron);
+
+        panelLinuxOptions = findViewById(R.id.panel_linux_options);
+        panelCodingOptions = findViewById(R.id.panel_coding_options);
+        panelAssistantOptions = findViewById(R.id.panel_assistant_options);
+
+        wireCollapsibleCard(R.id.card_setup_linux_header, panelLinuxOptions, tvLinuxChevron);
+        wireCollapsibleCard(R.id.card_setup_coding_header, panelCodingOptions, tvCodingChevron);
+        wireCollapsibleCard(R.id.card_setup_assistant_header, panelAssistantOptions, tvAssistantChevron);
+
+        // Coding-agent picker: unchecked by default; user picks what to install.
         RecyclerView agentList = findViewById(R.id.recycler_setup_agents);
         agentList.setLayoutManager(new LinearLayoutManager(this));
         agentAdapter = new SetupAgentAdapter((agent, checked) -> {
             cliManager.setAgentEnabled(agent.id, checked);
+            updateSelectionSummaryBadges();
             appendLog(agent.name + (checked ? " selected." : " deselected."));
         });
         agentList.setAdapter(agentAdapter);
         buildAgentRows();
+
+        // Personal AI Assistant picker: same card & checklist UI, unchecked by default.
+        RecyclerView assistantList = findViewById(R.id.recycler_setup_assistants);
+        assistantList.setLayoutManager(new LinearLayoutManager(this));
+        assistantAdapter = new SetupAgentAdapter((agent, checked) -> {
+            updateSelectionSummaryBadges();
+            appendLog(agent.name + (checked ? " selected." : " deselected."));
+        });
+        assistantList.setAdapter(assistantAdapter);
+        buildAssistantRows();
+        updateSelectionSummaryBadges();
 
         logView = findViewById(R.id.tv_setup_log);
         logScroll = findViewById(R.id.scroll_setup_log);
@@ -126,6 +161,7 @@ public class SetupWizardActivity extends AppCompatActivity {
         distroUbuntu = findViewById(R.id.distro_ubuntu);
         distroDebian = findViewById(R.id.distro_debian);
         distroAlpine = findViewById(R.id.distro_alpine);
+        distroArch = findViewById(R.id.distro_arch);
 
         findViewById(R.id.btn_copy_log).setOnClickListener(v -> {
             try {
@@ -146,9 +182,11 @@ public class SetupWizardActivity extends AppCompatActivity {
         steps.add(new SetupStep(STEP_BOOTSTRAP, "Termux base system",
                 "Core shell, pkg manager & tools."));
         steps.add(new SetupStep(STEP_DISTRO, "Linux system",
-                "Ubuntu offline instant bundle or Debian/Alpine."));
+                "Ubuntu offline bundle or Debian / Alpine / Arch Linux."));
         steps.add(new SetupStep(STEP_AGENTS, "Coding agents",
-                "Installs only the agents ticked below."));
+                "Installs only the coding agents ticked above."));
+        steps.add(new SetupStep(STEP_ASSISTANTS, "Personal AI assistants",
+                "Installs only the personal assistants ticked above."));
         adapter.setItems(steps);
         refreshDistroButtons();
 
@@ -157,6 +195,7 @@ public class SetupWizardActivity extends AppCompatActivity {
             if (v == distroUbuntu) selectedDistro = "ubuntu";
             else if (v == distroDebian) selectedDistro = "debian";
             else if (v == distroAlpine) selectedDistro = "alpine";
+            else if (v == distroArch) selectedDistro = "archlinux";
             CLIAgentManager.setWorkshopDistro(this, selectedDistro);
             refreshDistroButtons();
             appendLog("Linux system: " + selectedDistro + " selected.");
@@ -164,6 +203,7 @@ public class SetupWizardActivity extends AppCompatActivity {
         distroUbuntu.setOnClickListener(distroTap);
         distroDebian.setOnClickListener(distroTap);
         distroAlpine.setOnClickListener(distroTap);
+        distroArch.setOnClickListener(distroTap);
 
         btnStart.setOnClickListener(v -> {
             if (running.get()) return;
@@ -239,21 +279,93 @@ public class SetupWizardActivity extends AppCompatActivity {
     // UI helpers
     // ------------------------------------------------------------------
 
+    private void wireCollapsibleCard(int headerId, View panel, TextView chevron) {
+        View header = findViewById(headerId);
+        if (header == null || panel == null) return;
+        header.setOnClickListener(v -> {
+            boolean opening = panel.getVisibility() != View.VISIBLE;
+            panel.setVisibility(opening ? View.VISIBLE : View.GONE);
+            if (chevron != null) chevron.setText(opening ? "▾" : "▸");
+        });
+    }
+
+    private void updateSelectionSummaryBadges() {
+        int codingCount = 0;
+        if (agentAdapter != null) {
+            for (SetupAgentAdapter.Row r : agentAdapter.getItems()) {
+                if (r.checked) codingCount++;
+            }
+        }
+        if (tvCodingSelectedBadge != null) {
+            tvCodingSelectedBadge.setText(codingCount == 0
+                    ? "None selected • Tap to choose (optional)"
+                    : codingCount + " selected • Will install on setup");
+            tvCodingSelectedBadge.setTextColor(codingCount == 0 ? 0xFF9CA3AF : 0xFF38BDF8);
+        }
+
+        int paCount = 0;
+        if (assistantAdapter != null) {
+            for (SetupAgentAdapter.Row r : assistantAdapter.getItems()) {
+                if (r.checked) paCount++;
+            }
+        }
+        if (tvAssistantSelectedBadge != null) {
+            tvAssistantSelectedBadge.setText(paCount == 0
+                    ? "None selected • Tap to choose (optional)"
+                    : paCount + " selected • Will install on setup");
+            tvAssistantSelectedBadge.setTextColor(paCount == 0 ? 0xFF9CA3AF : 0xFFA5F3FC);
+        }
+    }
+
+    private void buildAssistantRows() {
+        List<SetupAgentAdapter.Row> rows = new ArrayList<>();
+        for (com.termux.app.assistant.PersonalAssistantManager.AssistantEngine engine : assistantManager.getAllEngines()) {
+            CLIAgentManager.CLIAgent asRow = new CLIAgentManager.CLIAgent(
+                    engine.id, engine.name, engine.description, engine.binaryName,
+                    engine.installCommand, engine.startCommand, "", engine.emoji, true
+            );
+            rows.add(new SetupAgentAdapter.Row(asRow, false, false));
+        }
+        assistantAdapter.setItems(rows);
+        new Thread(() -> {
+            try {
+                java.util.Set<String> ready = new java.util.HashSet<>();
+                for (com.termux.app.assistant.PersonalAssistantManager.AssistantEngine engine : assistantManager.getAllEngines()) {
+                    if (assistantManager.isEngineInstalled(engine)) {
+                        ready.add(engine.id);
+                    }
+                }
+                runOnUiThread(() -> assistantAdapter.refreshStates(ready));
+            } catch (Exception ignored) {
+            }
+        }, "setup-assistant-states").start();
+    }
+
     private void refreshDistroButtons() {
         paintDistro((TextView) distroUbuntu, "ubuntu".equals(selectedDistro), "Ubuntu ★");
         paintDistro((TextView) distroDebian, "debian".equals(selectedDistro), "Debian");
         paintDistro((TextView) distroAlpine, "alpine".equals(selectedDistro), "Alpine");
+        paintDistro((TextView) distroArch, "archlinux".equals(selectedDistro), "Arch Linux");
         String detail;
+        String badge;
         switch (selectedDistro) {
             case "debian":
+                badge = "Debian 13 • Tap to change";
                 detail = "Debian 13 • ~120MB • downloads on demand (needs internet once)";
                 break;
             case "alpine":
+                badge = "Alpine Linux • Tap to change";
                 detail = "Alpine 3.x • ~5MB • downloads on demand (needs internet once)";
+                break;
+            case "archlinux":
+                badge = "Arch Linux • Tap to change";
+                detail = "Arch Linux • rolling release (pacman) • downloads on demand";
                 break;
             case "ubuntu":
             default:
-                detail = WorkshopBundleInstaller.hasBundle(this)
+                boolean bundled = WorkshopBundleInstaller.hasBundle(this);
+                badge = bundled ? "Ubuntu (Offline) • Tap to change" : "Ubuntu 24.04 • Tap to change";
+                detail = bundled
                         ? "Ubuntu 24.04 • 29MB • inside the app (offline, instant)"
                         : "Ubuntu 24.04 • ~30MB • downloads on demand (this build has no bundle)";
                 break;
@@ -263,8 +375,10 @@ public class SetupWizardActivity extends AppCompatActivity {
             detail += " — already installed ✓";
         }
         final String text = detail;
+        final String shortBadge = badge;
         runOnUiThread(() -> {
             if (tvDistroDetail != null) tvDistroDetail.setText(text);
+            if (tvLinuxSelectedBadge != null) tvLinuxSelectedBadge.setText(shortBadge);
             adapter.refresh();
         });
         SetupStep distroStep = findStep(STEP_DISTRO);
@@ -278,7 +392,7 @@ public class SetupWizardActivity extends AppCompatActivity {
         java.util.Properties manifest = WorkshopBundleInstaller.loadManifest(this);
         String arch = WorkshopBundleInstaller.deviceBundleArch();
         List<SetupAgentAdapter.Row> rows = new ArrayList<>();
-        for (CLIAgentManager.CLIAgent agent : CLIAgentManager.AGENTS) {
+        for (CLIAgentManager.CLIAgent agent : cliManager.getAllAgents()) {
             if (agent.id.equals("custom")) continue;
             String key = arch == null ? null
                     : WorkshopBundleInstaller.bundledAgentKey(agent.id, arch);
@@ -427,6 +541,9 @@ public class SetupWizardActivity extends AppCompatActivity {
                     break;
                 case STEP_AGENTS:
                     ok = doAgentsStep(step);
+                    break;
+                case STEP_ASSISTANTS:
+                    ok = doAssistantsStep(step);
                     break;
                 default:
                     ok = false;
@@ -858,6 +975,74 @@ public class SetupWizardActivity extends AppCompatActivity {
         step.detail = ready + "/" + total + " agents ready"
                 + (failed.isEmpty() ? "." : ". Failed: " + String.join(", ", failed));
         appendLog("Agents: " + step.detail);
+        return failed.isEmpty();
+    }
+
+    private boolean doAssistantsStep(SetupStep step) {
+        if (!repairBootstrapIfBroken()) {
+            step.detail = "Base system is broken. Fix it above, then Retry.";
+            return false;
+        }
+        if (!CLIAgentManager.isWorkshopAvailable()) {
+            step.detail = "Linux system is missing — finish that step first.";
+            appendLog("Personal AI Assistant: no Linux system yet, skipping.");
+            return false;
+        }
+        List<com.termux.app.assistant.PersonalAssistantManager.AssistantEngine> chosen = new ArrayList<>();
+        if (assistantAdapter != null) {
+            for (SetupAgentAdapter.Row row : assistantAdapter.getItems()) {
+                if (!row.checked) continue;
+                for (com.termux.app.assistant.PersonalAssistantManager.AssistantEngine eng : assistantManager.getAllEngines()) {
+                    if (eng.id.equals(row.agent.id)) {
+                        chosen.add(eng);
+                        break;
+                    }
+                }
+            }
+        }
+        if (chosen.isEmpty()) {
+            step.detail = "None selected — skipping step.";
+            appendLog("Personal AI Assistant: nothing selected.");
+            return true;
+        }
+
+        String distro = CLIAgentManager.installedWorkshopDistro();
+        if (distro == null) distro = selectedDistro;
+        int ready = 0;
+        List<String> failed = new ArrayList<>();
+        for (com.termux.app.assistant.PersonalAssistantManager.AssistantEngine engine : chosen) {
+            if (cancelled.get()) return false;
+            if (assistantManager.isEngineInstalled(engine)) {
+                ready++;
+                assistantManager.setActiveEngine(engine.id);
+                appendLog(engine.name + ": already installed.");
+                runOnUiThread(() -> assistantAdapter.setInstalled(engine.id));
+                continue;
+            }
+            appendLog(engine.name + ": installing…");
+            String cmd = CLIAgentManager.shellPrelude() + CLIAgentManager.prepareCustomInstallCommand(engine.installCommand);
+            String wrapped = CLIAgentManager.wrapForWorkshop(cmd, distro);
+            ShellResult out = execTermux(wrapped, homePath());
+            if (cancelled.get()) return false;
+            // Some upstream bootstrap scripts can exit successfully after skipping
+            // unsupported setup stages; only mark ready when the CLI is discoverable.
+            boolean installed = assistantManager.isEngineInstalled(engine);
+            if (installed) {
+                ready++;
+                assistantManager.setActiveEngine(engine.id);
+                appendLog(engine.name + ": installed ✓");
+                runOnUiThread(() -> assistantAdapter.setInstalled(engine.id));
+            } else {
+                failed.add(engine.name);
+                appendLog(engine.name + ": FAILED (exit " + out.exit
+                        + (out.exit == 0 ? ", binary not found" : "") + ")");
+            }
+            runOnUiThread(() -> adapter.refresh());
+        }
+        assistantManager.syncAssistantFilesOnDisk();
+        step.detail = ready + "/" + chosen.size() + " assistants ready"
+                + (failed.isEmpty() ? "." : ". Failed: " + String.join(", ", failed));
+        appendLog("Personal AI Assistant: " + step.detail);
         return failed.isEmpty();
     }
 

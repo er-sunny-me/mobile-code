@@ -222,4 +222,7 @@
     <!-- Donate Preference -->
     <string name="donate_preference_title">Donate</string>
 
+    <!-- Accessibility Service -->
+    <string name="accessibility_service_description">Allows Xyz.IDE Coding Agents and Personal AI Assistant to read screen UI, tap controls, type text, and navigate apps when enabled and allowed in Permission Manager.</string>
+
 </resources>
