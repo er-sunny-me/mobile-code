@@ -22,6 +22,12 @@ public class TermuxTerminalSessionServiceClient extends TermuxTerminalSessionCli
     }
 
     @Override
+    public void onSessionFinished(@NonNull TerminalSession session) {
+        mService.releaseWakeLockIfIdle();
+        super.onSessionFinished(session);
+    }
+
+    @Override
     public void setTerminalShellPid(@NonNull TerminalSession terminalSession, int pid) {
         TermuxSession termuxSession = mService.getTermuxSessionForTerminalSession(terminalSession);
         if (termuxSession != null)

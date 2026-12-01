@@ -85,7 +85,7 @@
 
     <!-- Termux Notifications -->
     <string name="notification_action_exit">Exit</string>
-    <string name="notification_action_wake_lock">Acquire wakelock</string>
+    <string name="notification_action_wake_lock">Keep awake (1 hour)</string>
     <string name="notification_action_wake_unlock">Release wakelock</string>
 
 
@@ -225,4 +225,6 @@
     <!-- Accessibility Service -->
     <string name="accessibility_service_description">Allows Xyz.IDE Coding Agents and Personal AI Assistant to read screen UI, tap controls, type text, and navigate apps when enabled and allowed in Permission Manager.</string>
 
+    <string name="run_agent">Run</string>
+    <string name="run_selected_coding_agent">Run selected coding agent</string>
 </resources>

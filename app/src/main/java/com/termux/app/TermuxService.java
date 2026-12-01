@@ -8,7 +8,6 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.res.Resources;
-import android.net.wifi.WifiManager;
 import android.os.Binder;
 import android.os.Build;
 import android.os.Handler;
@@ -62,7 +61,7 @@ import java.util.List;
  * In order to keep both terminal sessions and spawned processes (who may outlive the terminal sessions) alive as long
  * as wanted by the user this service is a foreground service, {@link Service#startForeground(int, Notification)}.
  * <p/>
- * Optionally may hold a wake and a wifi lock, in which case that is shown in the notification - see
+ * Optionally may hold a CPU wake lock, in which case that is shown in the notification - see
  * {@link #buildNotification()}.
  */
 public final class TermuxService extends Service implements AppShell.AppShellClient, TermuxSession.TermuxSessionClient {
@@ -98,9 +97,9 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
      */
     private TermuxShellManager mShellManager;
 
-    /** The wake lock and wifi lock are always acquired and released together. */
+    private static final long WAKE_LOCK_TIMEOUT_MS = 60 * 60 * 1000L;
     private PowerManager.WakeLock mWakeLock;
-    private WifiManager.WifiLock mWifiLock;
+    private final Runnable expireWakeLock = () -> actionReleaseWakeLock(true);
 
     /** If the user has executed the {@link TERMUX_SERVICE#ACTION_STOP_SERVICE} intent. */
     boolean mWantsToStop = false;
@@ -224,6 +223,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     /** Process action to stop service. */
     private void actionStopService() {
         mWantsToStop = true;
+        actionReleaseWakeLock(false);
         killAllTermuxExecutionCommands();
         requestStopService();
     }
@@ -303,58 +303,32 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
 
 
 
-    /** Process action to acquire Power and Wi-Fi WakeLocks. */
-    @SuppressLint({"WakelockTimeout", "BatteryLife"})
     private void actionAcquireWakeLock() {
-        if (mWakeLock != null) {
-            Logger.logDebug(LOG_TAG, "Ignoring acquiring WakeLocks since they are already held");
-            return;
-        }
-
-        Logger.logDebug(LOG_TAG, "Acquiring WakeLocks");
-
+        if (mWakeLock != null && mWakeLock.isHeld()) return;
+        mHandler.removeCallbacks(expireWakeLock);
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
         mWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, TermuxConstants.TERMUX_APP_NAME.toLowerCase() + ":service-wakelock");
-        mWakeLock.acquire();
-
-        // http://tools.android.com/tech-docs/lint-in-studio-2-3#TOC-WifiManager-Leak
-        WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
-        mWifiLock = wm.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, TermuxConstants.TERMUX_APP_NAME.toLowerCase());
-        mWifiLock.acquire();
-
-        if (!PermissionUtils.checkIfBatteryOptimizationsDisabled(this)) {
-            PermissionUtils.requestDisableBatteryOptimizations(this);
-        }
-
+        mWakeLock.setReferenceCounted(false);
+        mWakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
+        mHandler.postDelayed(expireWakeLock, WAKE_LOCK_TIMEOUT_MS);
         updateNotification();
-
-        Logger.logDebug(LOG_TAG, "WakeLocks acquired successfully");
-
     }
 
-    /** Process action to release Power and Wi-Fi WakeLocks. */
-    private void actionReleaseWakeLock(boolean updateNotification) {
-        if (mWakeLock == null && mWifiLock == null) {
-            Logger.logDebug(LOG_TAG, "Ignoring releasing WakeLocks since none are already held");
-            return;
+    private void actionReleaseWakeLock(boolean notify) {
+        mHandler.removeCallbacks(expireWakeLock);
+        if (mWakeLock == null) return;
+        if (mWakeLock.isHeld()) mWakeLock.release();
+        mWakeLock = null;
+        if (notify) updateNotification();
+    }
+
+    /** A failed session can remain in the list so its output can still be read. */
+    public void releaseWakeLockIfIdle() {
+        if (mWakeLock == null || !mShellManager.mTermuxTasks.isEmpty()) return;
+        for (TermuxSession session : mShellManager.mTermuxSessions) {
+            if (session.getTerminalSession().isRunning()) return;
         }
-
-        Logger.logDebug(LOG_TAG, "Releasing WakeLocks");
-
-        if (mWakeLock != null) {
-            mWakeLock.release();
-            mWakeLock = null;
-        }
-
-        if (mWifiLock != null) {
-            mWifiLock.release();
-            mWifiLock = null;
-        }
-
-        if (updateNotification)
-            updateNotification();
-
-        Logger.logDebug(LOG_TAG, "WakeLocks released successfully");
+        actionReleaseWakeLock(true);
     }
 
     /** Process {@link TERMUX_SERVICE#ACTION_SERVICE_EXECUTE} intent to execute a shell command in
@@ -520,6 +494,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                     TermuxPluginUtils.processPluginExecutionCommandResult(this, LOG_TAG, executionCommand);
 
                 mShellManager.mTermuxTasks.remove(termuxTask);
+                releaseWakeLockIfIdle();
             }
 
             updateNotification();
@@ -651,6 +626,7 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
                 TermuxPluginUtils.processPluginExecutionCommandResult(this, LOG_TAG, executionCommand);
 
             mShellManager.mTermuxSessions.remove(termuxSession);
+            releaseWakeLockIfIdle();
 
             // Notify {@link TermuxSessionsListViewController} that sessions list has been updated if
             // activity in is foreground
@@ -798,12 +774,12 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
             notificationText += ", " + taskCount + " task" + (taskCount == 1 ? "" : "s");
         }
 
-        final boolean wakeLockHeld = mWakeLock != null;
+        final boolean wakeLockHeld = mWakeLock != null && mWakeLock.isHeld();
         if (wakeLockHeld) notificationText += " (wake lock held)";
 
 
         // Set notification priority
-        // If holding a wake or wifi lock consider the notification of high priority since it's using power,
+        // If holding a CPU wake lock consider the notification of high priority since it's using power,
         // otherwise use a low priority
         int priority = (wakeLockHeld) ? Notification.PRIORITY_HIGH : Notification.PRIORITY_LOW;
 

@@ -59,15 +59,26 @@ public class AuthUrlTerminalScanTest {
         emu.append(bytes, bytes.length);
     }
 
-    /** The exact AUTO-scan pipeline of TermuxTerminalSessionActivityClient
+    /** The scan-on-display pipeline of TermuxTerminalSessionActivityClient
      *  (60000-char tail since the session-sync/login fix round — the old
      *  12000-char tail could sever a URL printed into a long session). */
     private static String scanLikeTheApp(TerminalEmulator emu) {
-        String transcript = emu.getScreen().getTranscriptTextWithFullLinesJoined();
-        if (transcript == null || transcript.isEmpty()) return null;
-        String tail = transcript.length() > 60000
-                ? transcript.substring(transcript.length() - 60000) : transcript;
+        String tail = emu.getScreen().getRecentTranscriptText(emu.getScreen().getActiveTranscriptRows(), 60000);
         return AuthUrlOpener.findAuthUrl(tail);
+    }
+
+    @Test
+    public void boundedTailMatchesOriginalAcrossChunksAndRingWrap() {
+        TerminalEmulator emu = emulator(32, 40);
+        for (int i = 0; i < 260; i++) {
+            feed(emu, (i % 5 == 0 ? "x".repeat(87) : "line " + i) + "\r\n");
+        }
+        String full = emu.getScreen().getTranscriptTextWithFullLinesJoined();
+        for (int size : new int[]{1, 84, 3000, 60000}) {
+            assertEquals(full.substring(Math.max(0, full.length() - size)),
+                    emu.getScreen().getRecentTranscriptText(Integer.MAX_VALUE, size));
+        }
+        assertTrue(emu.getScreen().getScrolledRows() > emu.getScreen().getActiveTranscriptRows());
     }
 
     /** The manual Sign-in button's pipeline: FULL transcript, no tail cut. */
