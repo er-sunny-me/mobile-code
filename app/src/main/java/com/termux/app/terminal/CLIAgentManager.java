@@ -113,7 +113,7 @@ public class CLIAgentManager {
             "Antigravity CLI",
             "Google DeepMind's advanced agentic coding assistant.",
             "agy",
-            "if ! command -v agy &> /dev/null; then if ! command -v curl &> /dev/null; then apt-get update && apt-get install -y curl || pkg install -y curl; fi; curl -k -fsSL https://antigravity.google/cli/install.sh | bash; grep -qF '$HOME/.local/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.bashrc; fi; export PATH=\"$HOME/.local/bin:" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.local/bin:/root/.local/bin:$PATH\"; hash -r 2>/dev/null || true; command -v agy && agy --version || echo 'NOTE: installed but not on PATH yet — restart the terminal (exec $SHELL -l) or run: export PATH=\"$HOME/.local/bin:$PATH\"'",
+            "if ! command -v agy &> /dev/null; then if ! curl --version >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; fi; curl -k -fsSL https://antigravity.google/cli/install.sh | bash; { [ -x \"$HOME/.local/bin/agy\" ] && ln -sf \"$HOME/.local/bin/agy\" /usr/local/bin/agy 2>/dev/null; } || true; grep -qF '$HOME/.local/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.bashrc; fi; export PATH=\"$HOME/.local/bin:" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.local/bin:/root/.local/bin:/usr/local/bin:$PATH\"; hash -r 2>/dev/null || true; command -v agy && agy --version || echo 'NOTE: installed but not on PATH yet — restart the terminal (exec $SHELL -l) or run: export PATH=\"$HOME/.local/bin:$PATH\"'",
             "export PATH=\"$HOME/.local/bin:$PATH\" && agy",
             "export PATH=\"$HOME/.local/bin:$PATH\" && agy -p \"{prompt}\" --dangerously-skip-permissions",
             "🔵"
@@ -133,7 +133,7 @@ public class CLIAgentManager {
             "Kiro CLI",
             "Agentic terminal IDE for spec-driven workflows.",
             "kiro-cli",
-            "if ! command -v kiro-cli &> /dev/null; then if ! command -v curl &> /dev/null; then apt-get update && apt-get install -y curl || pkg install -y curl; fi; curl -k -fsSL https://cli.kiro.dev/install | bash; grep -qF '$HOME/.local/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.bashrc; fi",
+            "if ! command -v kiro-cli &> /dev/null; then if ! curl --version >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; fi; curl -k -fsSL https://cli.kiro.dev/install | bash; { [ -x \"$HOME/.local/bin/kiro-cli\" ] && ln -sf \"$HOME/.local/bin/kiro-cli\" /usr/local/bin/kiro-cli 2>/dev/null; } || true; grep -qF '$HOME/.local/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.bashrc; fi",
             "export PATH=\"$HOME/.local/bin:$PATH\" && kiro-cli",
             "export PATH=\"$HOME/.local/bin:$PATH\" && kiro-cli chat \"{prompt}\" --trust-all-tools",
             "🟢"
@@ -153,7 +153,7 @@ public class CLIAgentManager {
             "OpenCode CLI",
             "Extensible Go-based AI coding TUI with plugins.",
             "opencode",
-            "if ! command -v opencode &> /dev/null && [ ! -x \"$HOME/.opencode/bin/opencode\" ]; then if ! command -v curl &> /dev/null; then apt-get update && apt-get install -y curl || pkg install -y curl; fi; curl -k -fsSL https://opencode.ai/install | bash; grep -qF '$HOME/.opencode/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.opencode/bin:$PATH\"' >> ~/.bashrc; fi; export PATH=\"$HOME/.opencode/bin:" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.opencode/bin:/root/.opencode/bin:$PATH\"; hash -r 2>/dev/null || true; command -v opencode && opencode --version || { [ -x \"$HOME/.opencode/bin/opencode\" ] && \"$HOME/.opencode/bin/opencode\" --version || echo 'NOTE: installed but not on PATH yet — restart the terminal (exec $SHELL -l) or run: export PATH=\"$HOME/.opencode/bin:$PATH\"'; }",
+            "if ! command -v opencode &> /dev/null && [ ! -x \"$HOME/.opencode/bin/opencode\" ]; then if ! curl --version >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; fi; curl -k -fsSL https://opencode.ai/install | bash; { [ -x \"$HOME/.opencode/bin/opencode\" ] && ln -sf \"$HOME/.opencode/bin/opencode\" /usr/local/bin/opencode 2>/dev/null; } || true; grep -qF '$HOME/.opencode/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.opencode/bin:$PATH\"' >> ~/.bashrc; fi; export PATH=\"$HOME/.opencode/bin:" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.opencode/bin:/root/.opencode/bin:/usr/local/bin:$PATH\"; hash -r 2>/dev/null || true; command -v opencode && opencode --version || { [ -x \"$HOME/.opencode/bin/opencode\" ] && \"$HOME/.opencode/bin/opencode\" --version || echo 'NOTE: installed but not on PATH yet — restart the terminal (exec $SHELL -l) or run: export PATH=\"$HOME/.opencode/bin:$PATH\"'; }",
             "export PATH=\"$HOME/.opencode/bin:$PATH\" && opencode",
             "export PATH=\"$HOME/.opencode/bin:$PATH\" && opencode run \"{prompt}\" --dangerously-skip-permissions",
             "🟡"
@@ -163,7 +163,7 @@ public class CLIAgentManager {
             "Grok CLI",
             "xAI's Grok coding assistant for the terminal.",
             "grok",
-            "if ! command -v grok &> /dev/null; then if ! command -v curl &> /dev/null; then apt-get update && apt-get install -y curl || pkg install -y curl; fi; curl -fsSL https://x.ai/cli/install.sh | bash; grep -qF '$HOME/.grok/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.grok/bin:$PATH\"' >> ~/.bashrc; fi",
+            "if ! command -v grok &> /dev/null; then if ! curl --version >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; fi; curl -fsSL https://x.ai/cli/install.sh | bash; { [ -x \"$HOME/.grok/bin/grok\" ] && ln -sf \"$HOME/.grok/bin/grok\" /usr/local/bin/grok 2>/dev/null; } || true; grep -qF '$HOME/.grok/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.grok/bin:$PATH\"' >> ~/.bashrc; fi",
             "export PATH=\"$HOME/.grok/bin:$PATH\" && grok",
             "export PATH=\"$HOME/.grok/bin:$PATH\" && grok -p \"{prompt}\"",
             "⚫"
@@ -549,18 +549,17 @@ public class CLIAgentManager {
             ProcessBuilder pb = new ProcessBuilder(
                     TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/bash", "-lc", command);
             File dir = new File(TermuxConstants.TERMUX_HOME_DIR_PATH);
+            if (!dir.isDirectory()) dir.mkdirs();
             if (!dir.isDirectory()) {
                 dir = new File(TermuxConstants.TERMUX_PREFIX_DIR_PATH);
             }
             pb.directory(dir);
-            pb.environment().put("PREFIX", TermuxConstants.TERMUX_PREFIX_DIR_PATH);
-            pb.environment().put("HOME", TermuxConstants.TERMUX_HOME_DIR_PATH);
+            applyTermuxHostEnv(pb.environment());
             pb.environment().put("PATH", TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/"
                     + ":" + TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/applets"
                     + ":" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.local/bin"
                     + ":" + System.getenv("PATH"));
             pb.environment().put("LD_LIBRARY_PATH", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/lib");
-            pb.environment().put("TMPDIR", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/tmp");
             pb.environment().put("TERM", "xterm-256color");
             pb.environment().put("LANG", "en_US.UTF-8");
             pb.redirectErrorStream(true);
@@ -682,6 +681,120 @@ public class CLIAgentManager {
     }
 
     /**
+     * Return the {@code /root} directory inside the installed workshop container
+     * ({@code containers/<distro>/rootfs/root} or {@code installed-rootfs/<distro>/root}),
+     * or null when no workshop distro is installed yet.
+     */
+    public static File installedWorkshopRootHomeDir() {
+        File rootfs = installedWorkshopRootfsDir();
+        return rootfs == null ? null : new File(rootfs, "root");
+    }
+
+    /** Return the root directory of the installed workshop distro, or null if absent. */
+    public static File installedWorkshopRootfsDir() {
+        String distro = installedWorkshopDistro();
+        if (distro == null) return null;
+        return rootfsDirForDistro(distro);
+    }
+
+    private static File rootfsDirForDistro(String distro) {
+        if (distro == null || distro.isEmpty()) return null;
+        File container = new File(containerRootfsPath(distro));
+        if (container.isDirectory()) return container;
+        File legacy = new File(legacyRootfsPath(distro));
+        if (legacy.isDirectory()) return legacy;
+        return null;
+    }
+
+    public static final String GUEST_PROFILE_START = "# >>> XYZIDE PROOT ENV >>>";
+    public static final String GUEST_PROFILE_END = "# <<< XYZIDE PROOT ENV <<<";
+
+    /**
+     * Build the POSIX shell snippet installed into the workshop container's profile/bashrc:
+     * unsets host Termux Bionic env vars, removes host Termux bin dirs from PATH (so host Bionic
+     * binaries like {@code curl} do not fail with "required file not found" inside glibc PRoot),
+     * puts all agent bin dirs on PATH, and auto-provisions native {@code curl} on first use.
+     */
+    public static String buildGuestShellProfileSnippet() {
+        String hostBin = TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH;
+        String envFile = com.termux.app.ai.FreeAIProviderManager.getEnvScriptFile().getAbsolutePath();
+        return GUEST_PROFILE_START + "\n"
+                + "if [ -n \"$PROOT_TMP_DIR\" ]; then\n"
+                + "  unset TERMUX_VERSION PREFIX LD_LIBRARY_PATH LD_PRELOAD PYTHONHOME PYTHONPATH\n"
+                + "  _xyz_clean_path=\"\"\n"
+                + "  _xyz_old_ifs=\"$IFS\"; IFS=':'\n"
+                + "  for _xyz_p in $PATH; do\n"
+                + "    case \"$_xyz_p\" in\n"
+                + "      " + hostBin + "*|/data/data/*/files/usr/bin*) ;;\n"
+                + "      \"\") ;;\n"
+                + "      *) _xyz_clean_path=\"${_xyz_clean_path:+$_xyz_clean_path:}$_xyz_p\" ;;\n"
+                + "    esac\n"
+                + "  done\n"
+                + "  IFS=\"$_xyz_old_ifs\"\n"
+                + "  export PATH=\"$HOME/.local/bin:$HOME/.hermes/bin:$HOME/.openclaw/bin:$HOME/.opencode/bin:$HOME/.grok/bin:$HOME/.npm-global/bin:$HOME/.cargo/bin:/root/.local/bin:/root/.hermes/bin:/root/.openclaw/bin:/root/.opencode/bin:/root/.grok/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin${_xyz_clean_path:+:$_xyz_clean_path}\"\n"
+                + "  export XYZIDE_DUAL_MACHINE=1 XYZIDE_MACHINE_MOBILE='android' XYZIDE_MACHINE_LINUX='proot-linux'\n"
+                + "  [ -f " + singleQuote(envFile) + " ] && . " + singleQuote(envFile) + " 2>/dev/null || true\n"
+                + "  if [ ! -x /usr/bin/curl ] && [ ! -x /bin/curl ] && command -v apt-get >/dev/null 2>&1; then\n"
+                + "    curl() { echo '[Xyz.IDE] Installing Ubuntu curl & ca-certificates...' >&2; apt-get update -y && apt-get install -y curl ca-certificates && unset -f curl && command curl \"$@\"; }\n"
+                + "  fi\n"
+                + "fi\n"
+                + GUEST_PROFILE_END;
+    }
+
+    /**
+     * Write the PRoot guest shell profile into {@code /etc/profile.d/xyzide.sh},
+     * {@code /etc/bash.bashrc}, and {@code /root/.bashrc} inside the installed distro so every
+     * terminal session sees bundled CLIs ({@code agy}, {@code opencode}, {@code hermes}, etc.)
+     * and never executes incompatible host Bionic {@code curl}.
+     */
+    public static void ensureGuestShellProfile(String distro) {
+        File rootfs = rootfsDirForDistro(distro);
+        if (rootfs == null) return;
+        String snippet = buildGuestShellProfileSnippet();
+        try {
+            File profileD = new File(rootfs, "etc/profile.d");
+            profileD.mkdirs();
+            writeMarkedBlockToFile(new File(profileD, "xyzide.sh"), snippet);
+            writeMarkedBlockToFile(new File(rootfs, "etc/bash.bashrc"), snippet);
+            File rootDir = new File(rootfs, "root");
+            rootDir.mkdirs();
+            writeMarkedBlockToFile(new File(rootDir, ".bashrc"), snippet);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void writeMarkedBlockToFile(File target, String block) {
+        if (target == null) return;
+        try {
+            if (target.getParentFile() != null) target.getParentFile().mkdirs();
+            String existing = "";
+            if (target.isFile()) {
+                byte[] buf = new byte[(int) Math.min(target.length(), 256 * 1024)];
+                try (java.io.FileInputStream in = new java.io.FileInputStream(target)) {
+                    int n = in.read(buf);
+                    if (n > 0) existing = new String(buf, 0, n, java.nio.charset.StandardCharsets.UTF_8);
+                }
+            }
+            int s = existing.indexOf(GUEST_PROFILE_START);
+            int e = existing.indexOf(GUEST_PROFILE_END);
+            String updated;
+            if (s >= 0 && e > s) {
+                updated = existing.substring(0, s) + block + existing.substring(e + GUEST_PROFILE_END.length());
+            } else if (existing.isEmpty()) {
+                updated = block + "\n";
+            } else {
+                updated = existing.replaceAll("\\s+$", "") + "\n\n" + block + "\n";
+            }
+            if (!updated.equals(existing)) {
+                try (java.io.FileWriter fw = new java.io.FileWriter(target)) {
+                    fw.write(updated);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
      * Wrap a command so it runs inside the workshop rootfs — the same environment the
      * app's terminal opens in, and therefore where an install writes its binary.
      *
@@ -696,6 +809,27 @@ public class CLIAgentManager {
     public static String wrapForWorkshop(String command, String distro) {
         String name = (distro == null || distro.isEmpty()) ? DEFAULT_WORKSHOP_DISTRO : distro;
         return "proot-distro login " + name + " -- bash -lc " + singleQuote(command);
+    }
+
+    /**
+     * Populate the host Termux identity environment variables that upstream Termux tools
+     * (such as {@code proot-distro} 5.10+) inspect to detect Termux and bind-mount
+     * {@code TERMUX_HOME} ({@code /data/data/com.xyzide/files/home}), cache, and shared
+     * storage into proot guests even when launched outside an interactive terminal session.
+     */
+    public static void applyTermuxHostEnv(java.util.Map<String, String> env) {
+        if (env == null) return;
+        env.put("PREFIX", TermuxConstants.TERMUX_PREFIX_DIR_PATH);
+        env.put("HOME", TermuxConstants.TERMUX_HOME_DIR_PATH);
+        env.put("TMPDIR", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/tmp");
+        env.put("TERMUX_APP__PACKAGE_NAME", TermuxConstants.TERMUX_PACKAGE_NAME);
+        env.put("TERMUX__HOME", TermuxConstants.TERMUX_HOME_DIR_PATH);
+        env.put("TERMUX__PREFIX", TermuxConstants.TERMUX_PREFIX_DIR_PATH);
+        env.put("TERMUX_APP__FILES_DIR", TermuxConstants.TERMUX_FILES_DIR_PATH);
+        String ver = com.termux.BuildConfig.VERSION_NAME;
+        if (ver == null || ver.isEmpty()) ver = "0.1.3";
+        env.put("TERMUX_VERSION", ver);
+        env.put("TERMUX_APP__VERSION_NAME", ver);
     }
 
     /** Single-quote a string for bash, escaping embedded single quotes. */
@@ -1921,7 +2055,7 @@ public class CLIAgentManager {
             + " && export TERMUX_PKG_NO_MIRROR_SELECT=1 DEBIAN_FRONTEND=noninteractive XYZIDE_DUAL_MACHINE=1 XYZIDE_MACHINE_MOBILE='android' XYZIDE_MACHINE_LINUX='proot-linux'"
             + " && export BROWSER=xdg-open 2>/dev/null || true"
             + " && { [ -f \"" + cert + "\" ] && export SSL_CERT_FILE=\"" + cert + "\" && export NODE_EXTRA_CA_CERTS=\"" + cert + "\" || true; }"
-            + " && ";
+            + " && " + com.termux.app.ai.FreeAIProviderManager.buildActiveExportsFromDisk();
     }
 
     /** {@code export} statements for the Anthropic-compatible endpoint, or "" when unset. */
@@ -2012,7 +2146,7 @@ public class CLIAgentManager {
                 + " XYZIDE_ASSIST_TOKEN=" + singleQuote(tok) + "; ";
     }
 
-    private void syncAgentContextDocsForWorkspace(String workspace) {
+    public void syncAgentContextDocsForWorkspace(String workspace) {
         if (context == null) return;
         try {
             com.termux.app.assistant.AssistantBridgeServer.ensureStarted(context);
@@ -2397,11 +2531,12 @@ public class CLIAgentManager {
      */
     public CLIAgent getSelectedAgent() {
         syncAgentStateOverridesFromDisk();
-        String selectedId = prefs.getString(KEY_SELECTED_AGENT, "claude_code");
+        String selectedId = prefs.getString(KEY_SELECTED_AGENT, "opencode");
         for (CLIAgent agent : getAllAgents()) {
             if (agent.id.equals(selectedId)) return agent;
         }
-        return AGENTS[0]; // default to Claude Code
+        CLIAgent opencode = findAgent("opencode");
+        return opencode != null ? opencode : AGENTS[0];
     }
 
     /**
@@ -2700,7 +2835,7 @@ public class CLIAgentManager {
         ed.remove(KEY_AGENT_REAL_MODEL_PREFIX + agentId);
         ed.remove(KEY_GUI_SESSION_ACTIVE_PREFIX + agentId);
         if (agentId.equals(prefs.getString(KEY_SELECTED_AGENT, ""))) {
-            ed.putString(KEY_SELECTED_AGENT, "claude_code");
+            ed.putString(KEY_SELECTED_AGENT, "opencode");
         }
         ed.apply();
         invalidateInstallCache();
@@ -2844,17 +2979,17 @@ public class CLIAgentManager {
                 + "elif command -v apk >/dev/null 2>&1; then apk add --no-cache %s; "
                 + "else pkg install -y %s; fi";
         if (cmd.matches("(?s).*\\bcurl\\b.*")) {
-            prefix.append("if ! command -v curl >/dev/null 2>&1; then ")
+            prefix.append("if ! curl --version >/dev/null 2>&1; then ")
                     .append(String.format(pkgHelper, "curl ca-certificates", "curl ca-certificates", "curl ca-certificates", "curl"))
                     .append("; fi; ");
         }
         if (cmd.matches("(?s).*\\bgit\\b.*")) {
-            prefix.append("if ! command -v git >/dev/null 2>&1; then ")
+            prefix.append("if ! git --version >/dev/null 2>&1; then ")
                     .append(String.format(pkgHelper, "git ca-certificates", "git ca-certificates", "git ca-certificates", "git"))
                     .append("; fi; ");
         }
         if (cmd.matches("(?s).*\\b(npm|npx|pnpm)\\b.*")) {
-            prefix.append("if ! command -v npm >/dev/null 2>&1; then ")
+            prefix.append("if ! npm --version >/dev/null 2>&1; then ")
                     .append(String.format(pkgHelper, "nodejs npm", "nodejs npm", "nodejs npm", "nodejs"))
                     .append("; fi; ");
         }
@@ -2862,7 +2997,7 @@ public class CLIAgentManager {
             prefix.append("if ! command -v brew >/dev/null 2>&1; then "
                     + "{ [ -x /home/linuxbrew/.linuxbrew/bin/brew ] && eval \"$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)\"; } "
                     + "|| { [ -x ~/.linuxbrew/bin/brew ] && eval \"$(~/.linuxbrew/bin/brew shellenv)\"; } "
-                    + "|| { echo 'Installing Homebrew (Linuxbrew)...' && { command -v curl >/dev/null 2>&1 || apt-get update && apt-get install -y curl ca-certificates git procps file build-essential; } "
+                    + "|| { echo 'Installing Homebrew (Linuxbrew)...' && { curl --version >/dev/null 2>&1 || apt-get update && apt-get install -y curl ca-certificates git procps file build-essential; } "
                     + "&& NONINTERACTIVE=1 bash -c \"$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\" "
                     + "&& { eval \"$(/home/linuxbrew/.linuxbrew/bin/brew shellenv 2>/dev/null)\" || eval \"$(~/.linuxbrew/bin/brew shellenv 2>/dev/null)\" || true; }; }; "
                     + "fi; ");
@@ -3179,20 +3314,33 @@ public class CLIAgentManager {
      */
     public static String buildAgentSetupContextSection() {
         return AGENT_SETUP_CONTEXT_START + "\n"
-                + "## Cross-Configuring Coding Agents (`xyzide-agent`) & Personal AI Assistants (`xyzide-assist`)\n\n"
-                + "- **Coding Agents (`xyzide-agent`)**: Install or register any new CLI coding agent (`curl`, `npm install -g`, `sudo npm install -g`, `brew install`, `pip`) so it appears immediately in **Coding Agents**, **Terminal**, and **Settings**:\n"
+                + "## Cross-Configuring Coding Agents (`xyzide-agent`), Personal Assistants (`xyzide-assist`) & Environment Map\n\n"
+                + "- **PRoot Linux vs Android Paths**: Inside Virtual Linux (Ubuntu/PRoot), `$HOME` is `/root`, Android Termux home is bind-mounted at `" + TermuxConstants.TERMUX_HOME_DIR_PATH + "` (`$TERMUX__HOME`), and phone shared storage is at `/sdcard` (`/mnt/sdcard`). Default PATH includes `~/.local/bin`, `~/.hermes/bin`, `~/.openclaw/bin`, `~/.opencode/bin`, `~/.grok/bin`, and `/usr/local/bin`.\n"
+                + "- **Personal AI Assistants (`xyzide-assist`) — How to Install & Configure in Virtual Linux**:\n"
+                + "  - **Hermes Agent (Nous Research)** (`~/.hermes/bin/hermes`, config in `~/.hermes/.env` & `~/.hermes/config.yaml`):\n"
+                + "    ```bash\n"
+                + "    for p in \"$HOME\"/.hermes/tools/python-*-bionic; do [ -e \"$p\" ] || continue; rm -rf -- \"$p\"; done\n"
+                + "    apt-get update -y && apt-get install -y git curl ca-certificates || true\n"
+                + "    curl -fsSL https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install.sh | bash -s -- --non-interactive --skip-browser --skip-computer-use --verbose\n"
+                + "    hermes setup   # or write ~/.hermes/.env (OPENROUTER_API_KEY / OPENAI_API_KEY / OPENAI_BASE_URL) & ~/.hermes/config.yaml\n"
+                + "    ```\n"
+                + "  - **OpenClaw** (`openclaw`, config in `~/.openclaw/openclaw.json`): `npm install -g openclaw@latest && openclaw config set gateway.mode local` (run `openclaw gateway run --port 18789 --allow-unconfigured` or `openclaw tui`).\n"
+                + "  - **Nod (`n8n-io/nod`)**: `git clone --depth 1 https://github.com/n8n-io/nod.git \"$HOME/nod\" && cd \"$HOME/nod\" && pnpm install`.\n"
+                + "  - **CLI Management (`xyzide-assist`)**:\n"
+                + "    ```bash\n"
+                + "    xyzide-assist engines\n"
+                + "    xyzide-assist config set --engine openclaw --name \"Assistant\" --provider openai --model gpt-4o --lang hinglish\n"
+                + "    xyzide-assist install-engine --name \"CustomBot\" --install \"npm install -g mybot\" --start \"mybot\" --bin \"mybot\"\n"
+                + "    xyzide-assist permissions set --preset balanced\n"
+                + "    ```\n"
+                + "- **Coding Agents (`xyzide-agent`)**: Built-in binaries: `opencode` (`~/.opencode/bin/opencode`), `agy` (`~/.local/bin/agy`), `claude` (`@anthropic-ai/claude-code`), `codex` (`@openai/codex`), `kilo` (`@kilocode/cli`), `grok` (`~/.grok/bin/grok`), `kiro-cli` (`~/.local/bin/kiro-cli`), `copilot` (`@github/copilot`). Install or register new coding agents so they appear immediately in **Coding Agents**, **Terminal**, and **Settings**:\n"
                 + "  ```bash\n"
                 + "  xyzide-agent install --name \"Gemini CLI\" --install \"npm install -g @google/gemini-cli\" --start \"gemini\" --bin \"gemini\"\n"
                 + "  xyzide-agent register --name \"Agent Name\" --install \"<install cmd>\" --start \"<start cmd>\" --bin \"<binary>\"\n"
                 + "  ```\n"
                 + "- **Other `xyzide-agent` commands**: `xyzide-agent list` | `xyzide-agent select <id>` | `xyzide-agent enable <id>` | `xyzide-agent disable <id>` | `xyzide-agent remove \"<name_or_id>\"`.\n"
-                + "- **Personal AI Assistants (`xyzide-assist`)**: Configure built-in assistants (**OpenClaw**, **Hermes Agent**, **Nod / n8n-io/nod**) or register/install new Personal Assistants & update Easy/Advanced settings + Permission Manager:\n"
-                + "  ```bash\n"
-                + "  xyzide-assist engines\n"
-                + "  xyzide-assist config set --engine openclaw --name \"Assistant\" --provider openai --model gpt-4o --lang hinglish\n"
-                + "  xyzide-assist install-engine --name \"CustomBot\" --install \"npm install -g mybot\" --start \"mybot\" --bin \"mybot\"\n"
-                + "  xyzide-assist permissions set --preset balanced\n"
-                + "  ```\n"
+                + "- **Agent Workflow Rule**: When the user asks to install or configure an agent/assistant (e.g. Hermes or OpenClaw), run the Virtual Linux install steps directly, inspect existing config (`~/.hermes`, `~/.openclaw`, `xyzide-assist engines`), and only ask the user for missing API keys/provider choices.\n"
+                + "- **Free AI Providers & 9Router Local Proxy**: Users can configure free tiers (Groq, Gemini, OpenRouter `:free`, Cerebras, NVIDIA NIM, GitHub Models, OpenCode Free) or run `9router` (`http://127.0.0.1:20128/v1`, Dashboard `http://127.0.0.1:20128/dashboard`, RTK token saver + auto-fallback via Kiro/OpenCode/Vertex) in **Settings -> Free AI Providers & 9Router**. Active provider exports live at `" + com.termux.app.ai.FreeAIProviderManager.getEnvScriptFile().getAbsolutePath() + "` (auto-loaded in PRoot shells).\n"
                 + "- **Shared Registry JSON**: `" + getSharedCustomAgentsFile().getAbsolutePath() + "`.\n"
                 + AGENT_SETUP_CONTEXT_END;
     }

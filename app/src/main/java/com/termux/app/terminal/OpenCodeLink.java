@@ -281,8 +281,11 @@ public class OpenCodeLink {
      * Pure string building (unit-testable); the caller wraps/runs it.
      */
     static String buildServeCommand(String workspace) {
+        String freeAiEnv = com.termux.app.ai.FreeAIProviderManager.getEnvScriptFile().getAbsolutePath();
         return "cd " + CLIAgentManager.singleQuote(workspace)
             + " && export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:/usr/local/bin:$PATH\""
+            + " && { [ -f " + CLIAgentManager.singleQuote(freeAiEnv) + " ] && . "
+            + CLIAgentManager.singleQuote(freeAiEnv) + " 2>/dev/null || true; }"
             + " && export OPENCODE_CONFIG_CONTENT=\""
             + escapeForDoubleQuotes(currentConfigContent()) + "\""
             + " && exec opencode serve --hostname 127.0.0.1 --port " + PORT;
@@ -359,12 +362,10 @@ public class OpenCodeLink {
         // agent created landed in files/home instead of the user's folder.
         File dir = chooseServerDir(workspace, TermuxConstants.TERMUX_HOME_DIR_PATH);
         if (dir.isDirectory()) pb.directory(dir);
-        pb.environment().put("PREFIX", TermuxConstants.TERMUX_PREFIX_DIR_PATH);
-        pb.environment().put("HOME", TermuxConstants.TERMUX_HOME_DIR_PATH);
+        CLIAgentManager.applyTermuxHostEnv(pb.environment());
         pb.environment().put("PATH", TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/"
             + ":" + TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/applets");
         pb.environment().put("LD_LIBRARY_PATH", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/lib");
-        pb.environment().put("TMPDIR", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/tmp");
         pb.environment().put("TERM", "xterm-256color");
         pb.environment().put("LANG", "en_US.UTF-8");
         pb.redirectErrorStream(true);

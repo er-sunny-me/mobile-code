@@ -26,10 +26,9 @@ public class GitManager {
         String bashPath = TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/bin/bash";
         ProcessBuilder pb = new ProcessBuilder(bashPath, "-c", command);
         pb.directory(new java.io.File(cwd));
-        pb.environment().put("PREFIX", TermuxConstants.TERMUX_PREFIX_DIR_PATH);
+        com.termux.app.terminal.CLIAgentManager.applyTermuxHostEnv(pb.environment());
         pb.environment().put("PATH", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/bin:" + System.getenv("PATH"));
         pb.environment().put("LD_LIBRARY_PATH", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/lib");
-        pb.environment().put("TMPDIR", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/tmp");
         return pb;
     }
 

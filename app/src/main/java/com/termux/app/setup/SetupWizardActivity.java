@@ -318,13 +318,16 @@ public class SetupWizardActivity extends AppCompatActivity {
     }
 
     private void buildAssistantRows() {
+        java.util.Properties manifest = WorkshopBundleInstaller.loadManifest(this);
+        String arch = WorkshopBundleInstaller.deviceBundleArch();
         List<SetupAgentAdapter.Row> rows = new ArrayList<>();
         for (com.termux.app.assistant.PersonalAssistantManager.AssistantEngine engine : assistantManager.getAllEngines()) {
             CLIAgentManager.CLIAgent asRow = new CLIAgentManager.CLIAgent(
                     engine.id, engine.name, engine.description, engine.binaryName,
                     engine.installCommand, engine.startCommand, "", engine.emoji, true
             );
-            rows.add(new SetupAgentAdapter.Row(asRow, false, false));
+            boolean bundled = WorkshopBundleInstaller.hasOfflinePackageForAgent(manifest, engine.id, arch);
+            rows.add(new SetupAgentAdapter.Row(asRow, bundled, bundled));
         }
         assistantAdapter.setItems(rows);
         new Thread(() -> {
@@ -394,18 +397,10 @@ public class SetupWizardActivity extends AppCompatActivity {
         List<SetupAgentAdapter.Row> rows = new ArrayList<>();
         for (CLIAgentManager.CLIAgent agent : cliManager.getAllAgents()) {
             if (agent.id.equals("custom")) continue;
-            String key = arch == null ? null
-                    : WorkshopBundleInstaller.bundledAgentKey(agent.id, arch);
-            boolean bundled = manifest != null && key != null
-                    && manifest.getProperty(key + ".file") != null;
-            // NO agent is pre-selected on the welcome screen — the user ticks
-            // the agents he wants himself. Rows therefore start unchecked,
-            // deliberately NOT seeded from isAgentEnabled(): that flag
-            // defaults to true for every agent, but it governs visibility in
-            // the chat/dashboard pickers, not the install choice here. The
-            // toggle listener still syncs explicit user ticks into
-            // setAgentEnabled, so a choice made here sticks everywhere.
-            rows.add(new SetupAgentAdapter.Row(agent, false, bundled));
+            boolean bundled = WorkshopBundleInstaller.hasOfflinePackageForAgent(manifest, agent.id, arch);
+            // Pre-tick bundled offline agents (none pre-ticked in lean builds) so a single tap
+            // installs the complete offline suite; users can still uncheck anything they want.
+            rows.add(new SetupAgentAdapter.Row(agent, bundled, bundled));
         }
         agentAdapter.setItems(rows);
         // Fill in already-installed ticks off the main thread (shell probe).
@@ -794,6 +789,7 @@ public class SetupWizardActivity extends AppCompatActivity {
         String installed = CLIAgentManager.installedWorkshopDistro();
         if (selectedDistro.equals(installed)) {
             CLIAgentManager.setWorkshopDistro(this, selectedDistro);
+            CLIAgentManager.ensureGuestShellProfile(selectedDistro);
             step.detail = selectedDistro + " is already installed.";
             appendLog("Linux system: " + selectedDistro + " already installed.");
             return true;
@@ -822,6 +818,7 @@ public class SetupWizardActivity extends AppCompatActivity {
                         + " --name " + selectedDistro, homePath());
                 String nowInstalled = CLIAgentManager.installedWorkshopDistro();
                 if (!cancelled.get() && local.exit == 0 && selectedDistro.equals(nowInstalled)) {
+                    CLIAgentManager.ensureGuestShellProfile(selectedDistro);
                     step.detail = "Ubuntu installed from app bundle (offline).";
                     appendLog("Linux system: Ubuntu ready (bundled).");
                     return true;
@@ -838,6 +835,7 @@ public class SetupWizardActivity extends AppCompatActivity {
         if (cancelled.get()) return false;
         installed = CLIAgentManager.installedWorkshopDistro();
         if (out.exit == 0 && selectedDistro.equals(installed)) {
+            CLIAgentManager.ensureGuestShellProfile(selectedDistro);
             step.detail = selectedDistro + " installed.";
             appendLog("Linux system: " + selectedDistro + " ready.");
             return true;
@@ -872,6 +870,18 @@ public class SetupWizardActivity extends AppCompatActivity {
      */
     private ShellResult ensureProotDistro() {
         RepoCompatInstaller.ensureInstalled();
+        File prootDebTar = WorkshopBundleInstaller.stageBundledProotDebs(this);
+        if (prootDebTar != null) {
+            appendLog("Linux system: installing bundled proot-distro packages (offline)…");
+            String offlineCmd = "command -v proot-distro >/dev/null 2>&1 || "
+                    + WorkshopBundleInstaller.buildProotDebsInstallCommand(
+                            prootDebTar.getAbsolutePath(),
+                            TermuxConstants.TERMUX_PREFIX_DIR_PATH);
+            ShellResult offline = execTermux(offlineCmd, homePath());
+            if (offline.exit == 0 || cancelled.get()) return offline;
+            appendLog("Bundled proot-distro install failed — trying network install…");
+            RepoCompatInstaller.ensureInstalled();
+        }
         String install = "command -v proot-distro >/dev/null 2>&1"
                 + " || pkg install -y ncurses ncurses-utils proot-distro";
         ShellResult first = execTermux(install, homePath());
@@ -913,6 +923,8 @@ public class SetupWizardActivity extends AppCompatActivity {
         int ready = 0;
         int total = chosen.size();
         List<String> failed = new ArrayList<>();
+        File cachedNodeBundle = null;
+        boolean nodeBundleChecked = false;
         for (CLIAgentManager.CLIAgent agent : chosen) {
             if (cancelled.get()) return false;
             if (mgr.isAgentInstalled(agent)) {
@@ -946,6 +958,20 @@ public class SetupWizardActivity extends AppCompatActivity {
                     if (snippet != null) {
                         command = CLIAgentManager.shellPrelude() + snippet;
                         appendLog(agent.name + ": using app bundle (offline).");
+                    }
+                }
+            }
+            if (command == null && WorkshopBundleInstaller.isNodeBundledAgent(agent.id)) {
+                if (!nodeBundleChecked) {
+                    cachedNodeBundle = WorkshopBundleInstaller.stageBundledNodeBundle(this);
+                    nodeBundleChecked = true;
+                }
+                if (cachedNodeBundle != null) {
+                    String snippet = WorkshopBundleInstaller.bundledNodeAgentInstallSnippet(
+                            agent.id, cachedNodeBundle.getAbsolutePath());
+                    if (snippet != null) {
+                        command = CLIAgentManager.shellPrelude() + snippet;
+                        appendLog(agent.name + ": using Node/npm app bundle (offline).");
                     }
                 }
             }
@@ -1010,17 +1036,49 @@ public class SetupWizardActivity extends AppCompatActivity {
         if (distro == null) distro = selectedDistro;
         int ready = 0;
         List<String> failed = new ArrayList<>();
+        File cachedNodeBundle = null;
+        boolean nodeBundleChecked = false;
+        boolean openclawReady = false;
         for (com.termux.app.assistant.PersonalAssistantManager.AssistantEngine engine : chosen) {
             if (cancelled.get()) return false;
             if (assistantManager.isEngineInstalled(engine)) {
                 ready++;
+                if ("openclaw".equals(engine.id)) openclawReady = true;
                 assistantManager.setActiveEngine(engine.id);
                 appendLog(engine.name + ": already installed.");
                 runOnUiThread(() -> assistantAdapter.setInstalled(engine.id));
                 continue;
             }
             appendLog(engine.name + ": installing…");
-            String cmd = CLIAgentManager.shellPrelude() + CLIAgentManager.prepareCustomInstallCommand(engine.installCommand);
+            String cmd = null;
+            if ("hermes".equals(engine.id)) {
+                File hermesTar = WorkshopBundleInstaller.stageBundledHermes(this);
+                if (hermesTar != null) {
+                    String snippet = WorkshopBundleInstaller.bundledHermesInstallSnippet(
+                            hermesTar.getAbsolutePath());
+                    if (snippet != null) {
+                        cmd = CLIAgentManager.shellPrelude() + snippet;
+                        appendLog(engine.name + ": using Hermes app bundle (offline).");
+                    }
+                }
+            }
+            if (cmd == null && WorkshopBundleInstaller.isNodeBundledAgent(engine.id)) {
+                if (!nodeBundleChecked) {
+                    cachedNodeBundle = WorkshopBundleInstaller.stageBundledNodeBundle(this);
+                    nodeBundleChecked = true;
+                }
+                if (cachedNodeBundle != null) {
+                    String snippet = WorkshopBundleInstaller.bundledNodeAgentInstallSnippet(
+                            engine.id, cachedNodeBundle.getAbsolutePath());
+                    if (snippet != null) {
+                        cmd = CLIAgentManager.shellPrelude() + snippet;
+                        appendLog(engine.name + ": using Node/npm app bundle (offline).");
+                    }
+                }
+            }
+            if (cmd == null) {
+                cmd = CLIAgentManager.shellPrelude() + CLIAgentManager.prepareCustomInstallCommand(engine.installCommand);
+            }
             String wrapped = CLIAgentManager.wrapForWorkshop(cmd, distro);
             ShellResult out = execTermux(wrapped, homePath());
             if (cancelled.get()) return false;
@@ -1029,6 +1087,7 @@ public class SetupWizardActivity extends AppCompatActivity {
             boolean installed = assistantManager.isEngineInstalled(engine);
             if (installed) {
                 ready++;
+                if ("openclaw".equals(engine.id)) openclawReady = true;
                 assistantManager.setActiveEngine(engine.id);
                 appendLog(engine.name + ": installed ✓");
                 runOnUiThread(() -> assistantAdapter.setInstalled(engine.id));
@@ -1039,7 +1098,11 @@ public class SetupWizardActivity extends AppCompatActivity {
             }
             runOnUiThread(() -> adapter.refresh());
         }
+        if (openclawReady) {
+            assistantManager.setActiveEngine("openclaw");
+        }
         assistantManager.syncAssistantFilesOnDisk();
+        new CLIAgentManager(this).syncAgentContextDocsForWorkspace(homePath());
         step.detail = ready + "/" + chosen.size() + " assistants ready"
                 + (failed.isEmpty() ? "." : ". Failed: " + String.join(", ", failed));
         appendLog("Personal AI Assistant: " + step.detail);
@@ -1094,13 +1157,11 @@ public class SetupWizardActivity extends AppCompatActivity {
             if (!dir.isDirectory()) dir = new File(TermuxConstants.TERMUX_PREFIX_DIR_PATH);
             if (!dir.isDirectory()) dir = new File(homePath()).getParentFile();
             if (dir != null && dir.isDirectory()) pb.directory(dir);
-            pb.environment().put("PREFIX", TermuxConstants.TERMUX_PREFIX_DIR_PATH);
-            pb.environment().put("HOME", TermuxConstants.TERMUX_HOME_DIR_PATH);
+            CLIAgentManager.applyTermuxHostEnv(pb.environment());
             pb.environment().put("PATH", TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/"
                     + ":" + TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/applets"
                     + ":/system/bin:/system/xbin");
             pb.environment().put("LD_LIBRARY_PATH", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/lib");
-            pb.environment().put("TMPDIR", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/tmp");
             pb.environment().put("TERM", "xterm-256color");
             pb.environment().put("LANG", "en_US.UTF-8");
             // Keep pkg on the bootstrap's default mirror (packages-cf.termux.dev,

@@ -811,6 +811,8 @@ public class CLIAgentManagerTest {
         assertTrue(java.util.Arrays.asList(CLIAgentManager.WORKSHOP_DISTRO_CHOICES).contains("archlinux"));
         assertTrue(CLIAgentManager.buildAgentCliScript().contains("select|enable|disable"));
         assertTrue(CLIAgentManager.buildAgentSetupContextSection().contains("xyzide-assist"));
+        assertTrue(CLIAgentManager.buildAgentSetupContextSection().contains("Hermes Agent"));
+        assertTrue(CLIAgentManager.buildAgentSetupContextSection().contains("gateway.mode local"));
         assertTrue(CLIAgentManager.shellPrelude().contains("xyzide-assist"));
         assertTrue(CLIAgentManager.shellPrelude().contains(".hermes/bin"));
         assertTrue(CLIAgentManager.shellPrelude().contains(".cargo/bin"));
@@ -822,5 +824,19 @@ public class CLIAgentManagerTest {
         assertTrue(dual.contains("Host Android Phone"));
         assertTrue(dual.contains("xyzide-assist launch-app"));
         assertTrue(dual.contains("xyzide-assist bg run"));
+
+        java.util.Map<String, String> env = new java.util.HashMap<>();
+        CLIAgentManager.applyTermuxHostEnv(env);
+        assertEquals(com.termux.shared.termux.TermuxConstants.TERMUX_PACKAGE_NAME, env.get("TERMUX_APP__PACKAGE_NAME"));
+        assertEquals(com.termux.shared.termux.TermuxConstants.TERMUX_HOME_DIR_PATH, env.get("TERMUX__HOME"));
+        assertEquals(com.termux.shared.termux.TermuxConstants.TERMUX_PREFIX_DIR_PATH, env.get("TERMUX__PREFIX"));
+        assertTrue(env.containsKey("TERMUX_VERSION"));
+        assertTrue(env.containsKey("TERMUX_APP__VERSION_NAME"));
+
+        String guestProfile = CLIAgentManager.buildGuestShellProfileSnippet();
+        assertTrue(guestProfile.contains(CLIAgentManager.GUEST_PROFILE_START));
+        assertTrue(guestProfile.contains("/data/data/*/files/usr/bin*"));
+        assertTrue(guestProfile.contains("$HOME/.local/bin"));
+        assertTrue(guestProfile.contains("curl()"));
     }
 }

@@ -210,12 +210,15 @@ public class PersonalAssistantManager {
     };
 
     public static final String[] PROVIDER_IDS = {
-            "openai", "anthropic", "gemini", "openrouter", "groq", "ollama", "custom"
+            "openai", "anthropic", "gemini", "openrouter", "groq", "ollama",
+            "9router", "cerebras", "nvidia", "github_models", "mistral", "custom"
     };
 
     public static final String[] PROVIDER_LABELS = {
-            "OpenAI", "Anthropic (Claude)", "Google Gemini", "OpenRouter",
-            "Groq (Fast)", "Ollama (Local)", "Custom OpenAI-Compatible"
+            "OpenAI", "Anthropic (Claude)", "Google Gemini (Free Tier)", "OpenRouter (:free / Paid)",
+            "Groq (Free Tier • Fast)", "Ollama (Local)",
+            "9Router Proxy (127.0.0.1:20128)", "Cerebras (Free Tier)", "NVIDIA NIM (Free Credits)",
+            "GitHub Models (Free PAT)", "Mistral AI (Free Tier)", "Custom OpenAI-Compatible"
     };
 
     public static final String[] LANGUAGE_IDS = {"auto", "hinglish", "english", "hindi"};
@@ -616,9 +619,14 @@ public class PersonalAssistantManager {
         switch (provider) {
             case "anthropic": return "claude-sonnet-4-5";
             case "gemini": return "gemini-2.5-flash";
-            case "openrouter": return "anthropic/claude-sonnet-4.5";
+            case "openrouter": return "deepseek/deepseek-chat-v3-0324:free";
             case "groq": return "llama-3.3-70b-versatile";
-            case "ollama": return "qwen2.5:7b";
+            case "ollama": return "qwen2.5-coder:7b";
+            case "9router": return "kr/claude-sonnet-4.5";
+            case "cerebras": return "llama-3.3-70b";
+            case "nvidia": return "meta/llama-3.3-70b-instruct";
+            case "github_models": return "gpt-4o";
+            case "mistral": return "codestral-latest";
             default: return "gpt-4o";
         }
     }
@@ -631,11 +639,21 @@ public class PersonalAssistantManager {
             case "gemini":
                 return new String[]{"gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"};
             case "openrouter":
-                return new String[]{"anthropic/claude-sonnet-4.5", "google/gemini-2.5-flash", "openai/gpt-4o"};
+                return new String[]{"deepseek/deepseek-chat-v3-0324:free", "qwen/qwen3-coder:free", "google/gemini-2.0-flash-exp:free", "anthropic/claude-sonnet-4.5"};
             case "groq":
-                return new String[]{"llama-3.3-70b-versatile", "qwen-qwq-32b", "mixtral-8x7b-32768"};
+                return new String[]{"llama-3.3-70b-versatile", "qwen/qwen3-32b", "llama-3.1-8b-instant"};
             case "ollama":
-                return new String[]{"qwen2.5:7b", "llama3.2:3b", "deepseek-r1:8b"};
+                return new String[]{"qwen2.5-coder:7b", "llama3.2:3b", "deepseek-r1:8b"};
+            case "9router":
+                return new String[]{"kr/claude-sonnet-4.5", "kr/glm-5", "oc/big-pickle", "vertex/gemini-2.5-pro"};
+            case "cerebras":
+                return new String[]{"llama-3.3-70b", "qwen-3-32b", "llama3.1-8b"};
+            case "nvidia":
+                return new String[]{"meta/llama-3.3-70b-instruct", "deepseek-ai/deepseek-r1", "qwen/qwen2.5-coder-32b-instruct"};
+            case "github_models":
+                return new String[]{"gpt-4o", "gpt-4o-mini", "DeepSeek-R1"};
+            case "mistral":
+                return new String[]{"codestral-latest", "mistral-small-latest", "open-mistral-nemo"};
             default:
                 return new String[]{"gpt-4o", "gpt-4o-mini", "gpt-4.1"};
         }
@@ -646,7 +664,13 @@ public class PersonalAssistantManager {
         switch (provider) {
             case "openrouter": return "https://openrouter.ai/api/v1";
             case "groq": return "https://api.groq.com/openai/v1";
+            case "gemini": return "https://generativelanguage.googleapis.com/v1beta/openai/";
             case "ollama": return "http://127.0.0.1:11434/v1";
+            case "9router": return "http://127.0.0.1:20128/v1";
+            case "cerebras": return "https://api.cerebras.ai/v1";
+            case "nvidia": return "https://integrate.api.nvidia.com/v1";
+            case "github_models": return "https://models.inference.ai.azure.com";
+            case "mistral": return "https://api.mistral.ai/v1";
             default: return "";
         }
     }
@@ -863,6 +887,23 @@ public class PersonalAssistantManager {
                     sb.append("export GROQ_API_KEY=").append(qKey)
                             .append(" OPENAI_API_KEY=").append(qKey).append("; ");
                     break;
+                case "cerebras":
+                    sb.append("export CEREBRAS_API_KEY=").append(qKey)
+                            .append(" OPENAI_API_KEY=").append(qKey).append("; ");
+                    break;
+                case "nvidia":
+                    sb.append("export NVIDIA_API_KEY=").append(qKey)
+                            .append(" OPENAI_API_KEY=").append(qKey).append("; ");
+                    break;
+                case "mistral":
+                    sb.append("export MISTRAL_API_KEY=").append(qKey)
+                            .append(" OPENAI_API_KEY=").append(qKey).append("; ");
+                    break;
+                case "9router":
+                    sb.append("export OPENAI_API_KEY=").append(qKey)
+                            .append(" ANTHROPIC_AUTH_TOKEN=").append(qKey)
+                            .append(" ANTHROPIC_API_KEY=").append(qKey).append("; ");
+                    break;
                 default:
                     sb.append("export OPENAI_API_KEY=").append(qKey).append("; ");
                     break;
@@ -875,6 +916,8 @@ public class PersonalAssistantManager {
             sb.append("export OPENAI_BASE_URL=").append(qUrl);
             if ("ollama".equals(cfg.provider)) {
                 sb.append(" OLLAMA_HOST=").append(qUrl.replace("/v1", ""));
+            } else if ("9router".equals(cfg.provider)) {
+                sb.append(" ANTHROPIC_BASE_URL=").append(qUrl);
             }
             sb.append("; ");
         }

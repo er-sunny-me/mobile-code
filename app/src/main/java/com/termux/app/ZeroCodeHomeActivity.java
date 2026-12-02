@@ -2,6 +2,8 @@ package com.termux.app;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.FileObserver;
 import android.view.View;
 import android.widget.Toast;
@@ -32,7 +34,11 @@ import com.termux.shared.activity.ActivityUtils;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.List;
 
 public class ZeroCodeHomeActivity extends AppCompatActivity {
@@ -50,16 +56,32 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
     private FileObserver workspaceObserver;
     private boolean initialPermissionsRequested;
 
-    private void startWorkspaceObserver() {
+    private final Handler workspaceHandler = new Handler(Looper.getMainLooper());
+    private final ExecutorService fileReader = Executors.newSingleThreadExecutor();
+    private final AtomicBoolean refreshScheduled = new AtomicBoolean();
+    private final Runnable refreshWorkspace = () -> {
+        refreshScheduled.set(false);
+        loadFiles();
+    };
+    private boolean workspaceVisible;
+    private File observedDirectory;
+    private boolean listingInProgress;
+    private boolean listingRequested;
+
+    private void observeDirectory(File directory) {
+        if (java.util.Objects.equals(observedDirectory, directory)) return;
+        observedDirectory = directory;
+        if (fileAdapter != null) fileAdapter.setFiles(new ArrayList<>());
         if (workspaceObserver != null) {
             workspaceObserver.stopWatching();
+            workspaceObserver = null;
         }
-        if (currentWorkspaceDir != null && currentWorkspaceDir.exists()) {
-            workspaceObserver = new FileObserver(currentWorkspaceDir.getAbsolutePath(), FileObserver.CREATE | FileObserver.DELETE | FileObserver.MOVED_TO | FileObserver.MOVED_FROM) {
+        if (directory != null) {
+            workspaceObserver = new FileObserver(directory.getAbsolutePath(), FileObserver.CREATE | FileObserver.DELETE | FileObserver.MOVED_TO | FileObserver.MOVED_FROM) {
                 @Override
                 public void onEvent(int event, String path) {
-                    if (path != null) {
-                        runOnUiThread(() -> loadFiles());
+                    if (path != null && refreshScheduled.compareAndSet(false, true)) {
+                        workspaceHandler.postDelayed(refreshWorkspace, 200);
                     }
                 }
             };
@@ -70,9 +92,7 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (workspaceObserver != null) {
-            workspaceObserver.startWatching();
-        }
+        workspaceVisible = true;
         loadFiles();
         checkPendingCrashReport();
         if (!initialPermissionsRequested
@@ -121,10 +141,17 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
+        workspaceVisible = false;
+        observeDirectory(null);
+        workspaceHandler.removeCallbacks(refreshWorkspace);
+        refreshScheduled.set(false);
         super.onPause();
-        if (workspaceObserver != null) {
-            workspaceObserver.stopWatching();
-        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        fileReader.shutdownNow();
+        super.onDestroy();
     }
 
     @Override
@@ -731,6 +758,7 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
             btnExit.setOnClickListener(v -> {
                 workspaceDir = null;
                 currentWorkspaceDir = null;
+                observeDirectory(null);
                 getSharedPreferences("ZeroCodePrefs", MODE_PRIVATE).edit().remove("workspace_path").apply();
                 
                 View btnMain = findViewById(R.id.btn_open_folder_main);
@@ -775,7 +803,6 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
         currentWorkspaceDir = workspaceDir;
         loadFiles();
         refreshGitStatus();
-        startWorkspaceObserver();
     }
 
     private void showWorkspaceTab(boolean showFiles) {
@@ -829,30 +856,50 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
     }
 
     private void loadFiles() {
-        if (fileAdapter != null && currentWorkspaceDir != null && currentWorkspaceDir.exists()) {
-            File[] files = currentWorkspaceDir.listFiles();
-            List<File> fileList = new ArrayList<>();
-            
-            if (workspaceDir != null && !currentWorkspaceDir.getAbsolutePath().equals(workspaceDir.getAbsolutePath())) {
-                fileList.add(new File(currentWorkspaceDir, ".."));
-            }
-            
-            if (files != null) {
-                List<File> actualFiles = new ArrayList<>(Arrays.asList(files));
-                actualFiles.sort((f1, f2) -> {
-                    if (f1.isDirectory() && !f2.isDirectory()) return -1;
-                    if (!f1.isDirectory() && f2.isDirectory()) return 1;
-                    return f1.getName().compareToIgnoreCase(f2.getName());
-                });
-                fileList.addAll(actualFiles);
-            }
-            fileAdapter.setFiles(fileList);
-            
-            TextView tvEmptyText = findViewById(R.id.tv_empty_state_text);
-            if (tvEmptyText != null) {
-                tvEmptyText.setText("Workspace: " + currentWorkspaceDir.getName());
-            }
+        if (!workspaceVisible || fileAdapter == null) return;
+        File directory = currentWorkspaceDir;
+        File root = workspaceDir;
+        observeDirectory(directory);
+        if (directory == null) return;
+        if (listingInProgress) {
+            listingRequested = true;
+            return;
         }
+
+        listingInProgress = true;
+        fileReader.execute(() -> {
+            List<File> files = new ArrayList<>();
+            try {
+                File[] children = directory.listFiles();
+                if (children != null) {
+                    java.util.Collections.addAll(files, children);
+                    Set<File> folders = new HashSet<>();
+                    for (File child : children) {
+                        if (child.isDirectory()) folders.add(child);
+                    }
+                    files.sort((left, right) -> {
+                        int byType = Boolean.compare(folders.contains(right), folders.contains(left));
+                        return byType != 0 ? byType : left.getName().compareToIgnoreCase(right.getName());
+                    });
+                }
+            } catch (SecurityException ignored) {
+                // Access may be revoked while a shared-storage directory is open.
+            }
+            if (root != null && !directory.equals(root)) files.add(0, new File(directory, ".."));
+            workspaceHandler.post(() -> {
+                listingInProgress = false;
+                if (workspaceVisible && directory.equals(currentWorkspaceDir)
+                        && java.util.Objects.equals(root, workspaceDir)) {
+                    fileAdapter.setFiles(files);
+                    TextView title = findViewById(R.id.tv_empty_state_text);
+                    if (title != null) title.setText("Workspace: " + directory.getName());
+                }
+                if (listingRequested) {
+                    listingRequested = false;
+                    loadFiles();
+                }
+            });
+        });
     }
 
     private void showCreateDialog(boolean isFolder) {

@@ -13,6 +13,7 @@ import android.widget.Spinner;
 import com.termux.R;
 import com.termux.app.TermuxActivity;
 import com.termux.shared.termux.TermuxConstants;
+import com.termux.shared.termux.shell.command.runner.terminal.TermuxSession;
 import com.termux.terminal.TerminalSession;
 
 import java.io.File;
@@ -23,7 +24,7 @@ public class AIChatManager {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final java.util.List<FileObserver> registryObservers = new java.util.ArrayList<>();
     private final Runnable refreshRunnable = this::refreshAgentSpinner;
-    private boolean hasLaunchedInitialAgent = false;
+    private boolean installedAgentsChecked;
 
     /**
      * agentId -> when its install command was last sent to a terminal session.
@@ -46,22 +47,23 @@ public class AIChatManager {
         this.cliAgentManager = new CLIAgentManager(activity);
         
         providerSpinner = activity.findViewById(R.id.chat_provider_spinner);
-        if (activity.getIntent() != null
-                && (activity.getIntent().hasExtra("com.xyzide.execute.command")
-                || "com.xyzide.app.INSTALL_AGENT".equals(activity.getIntent().getAction()))) {
-            // An explicit launch or install command is queued; skip auto-launching default coding agent.
-            hasLaunchedInitialAgent = true;
-            assistantMode = activity.getIntent().getBooleanExtra("com.xyzide.execute.is_assistant", false);
-        }
-        
+        assistantMode = activity.getIntent() != null
+                && activity.getIntent().getBooleanExtra("com.xyzide.execute.is_assistant", false);
+
+        View runButton = activity.findViewById(R.id.tab_terminal);
+        runButton.setOnClickListener(v -> runSelectedAgent());
+
         if (providerSpinner != null) {
             providerSpinner.setVisibility(View.VISIBLE);
             refreshAgentSpinner(false);
             startCustomAgentsObservers();
-            syncInstalledAgentsAsync();
 
+            providerSpinner.setOnFocusChangeListener((v, focused) -> {
+                if (focused) checkInstalledAgentsOnce();
+            });
             providerSpinner.setOnTouchListener((v, event) -> {
                 if (event.getAction() == MotionEvent.ACTION_DOWN) {
+                    checkInstalledAgentsOnce();
                     refreshAgentSpinner();
                 }
                 return false;
@@ -74,13 +76,8 @@ public class AIChatManager {
                     if (position < 0 || position >= enabledAgents.size()) return;
                     CLIAgentManager.CLIAgent agent = enabledAgents.get(position);
                     
-                    if (!hasLaunchedInitialAgent) {
+                    if (!agent.id.equals(cliAgentManager.getSelectedAgent().id)) {
                         cliAgentManager.setSelectedAgent(agent.id);
-                        hasLaunchedInitialAgent = true;
-                        launchAgent(agent, true);
-                    } else if (!agent.id.equals(cliAgentManager.getSelectedAgent().id)) {
-                        cliAgentManager.setSelectedAgent(agent.id);
-                        launchAgent(agent, false);
                     }
                 }
                 @Override
@@ -116,7 +113,9 @@ public class AIChatManager {
         }
     }
 
-    private void syncInstalledAgentsAsync() {
+    private void checkInstalledAgentsOnce() {
+        if (installedAgentsChecked) return;
+        installedAgentsChecked = true;
         new Thread(() -> {
             try {
                 cliAgentManager.getAgentStatuses();
@@ -214,81 +213,37 @@ public class AIChatManager {
         }
     }
 
-    private void launchAgent(CLIAgentManager.CLIAgent agent, boolean isInitial) {
-        Handler handler = new Handler(Looper.getMainLooper());
-        handler.post(new Runnable() {
-            int retries = 0;
-            @Override
-            public void run() {
-                TerminalSession currentSession = activity.getCurrentSession();
-                if (currentSession != null) {
-                    String workspace = activity.getSharedPreferences("ZeroCodePrefs", Context.MODE_PRIVATE)
-                            .getString("workspace_path", TermuxConstants.TERMUX_HOME_DIR_PATH);
-                    String cmd = cliAgentManager.buildLaunchCommand(agent, "", workspace);
-                    
-                    if (isInitial) {
-                        // Running-agent check: on activity recreation /
-                        // terminal reopen this "initial" launch fires again
-                        // while the agent's TUI is still live in the session —
-                        // typing the start command would land inside that TUI.
-                        // The check reads live /proc state, so a dead agent
-                        // (no process) still starts normally.
-                        String runningId = currentSession.getPid() > 0
-                                ? CLIAgentManager.findRunningAgentIdForSessionPid(currentSession.getPid())
-                                : null;
-                        if (runningId == null) {
-                            currentSession.write("clear && " + cmd + "\r\n");
-                        }
-                    } else {
-                        // Create a NEW session for the new agent
-                        activity.getTermuxTerminalSessionClient().addNewSession(false, agent.name);
-                        
-                        // Wait for the new session to become active
-                        handler.postDelayed(new Runnable() {
-                            int checkRetries = 0;
-                            @Override
-                            public void run() {
-                                TerminalSession newSession = activity.getCurrentSession();
-                                if (newSession != null && newSession != currentSession) {
-                                    // Kill the old session completely
-                                    int pid = currentSession.getPid();
-                                    currentSession.finishIfRunning();
-                                    if (pid > 0) {
-                                        try {
-                                            Runtime.getRuntime().exec("kill -9 " + pid);
-                                        } catch (Exception e) {}
-                                    }
-                                    activity.getTermuxTerminalSessionClient().removeFinishedSession(currentSession);
-                                    
-                                    // Run command in new session
-                                    newSession.write("clear && " + cmd + "\r\n");
-                                } else if (checkRetries < 20) {
-                                    checkRetries++;
-                                    handler.postDelayed(this, 100);
-                                } else {
-                                    // Fallback: kill current foreground and run —
-                                    // but NEVER inject ^C/^D + a start command
-                                    // into a session where an agent TUI is live;
-                                    // that is exactly the reopen garbling bug.
-                                    String runningId = currentSession.getPid() > 0
-                                            ? CLIAgentManager.findRunningAgentIdForSessionPid(currentSession.getPid())
-                                            : null;
-                                    if (runningId == null) {
-                                        currentSession.write("\003\004");
-                                        currentSession.write("clear && " + cmd + "\r\n");
-                                    }
-                                }
-                            }
-                        }, 100);
-                    }
-                } else if (retries < 20) {
-                    // Wait up to 2 seconds for terminal session to be created
-                    retries++;
-                    handler.postDelayed(this, 100);
-                }
+    private void runSelectedAgent() {
+        int position = providerSpinner.getSelectedItemPosition();
+        if (position < 0 || position >= enabledAgents.size()) {
+            activity.showToast("Enable a coding agent first.", false);
+            return;
+        }
+        TerminalSession current = activity.getCurrentSession();
+        if (current == null || current.getEmulator() == null) {
+            activity.showToast("Terminal is starting. Tap Run again when ready.", false);
+            return;
+        }
+        CLIAgentManager.CLIAgent agent = enabledAgents.get(position);
+        if (activity.getTermuxService() == null) return;
+        for (TermuxSession session : activity.getTermuxService().getTermuxSessions()) {
+            TerminalSession terminal = session.getTerminalSession();
+            if (terminal.isRunning() && agent.id.equals(
+                    CLIAgentManager.findRunningAgentIdForSessionPid(terminal.getPid()))) {
+                activity.getTermuxTerminalSessionClient().setCurrentSession(terminal);
+                return;
             }
-        });
+        }
+        // An explicit run gets its own shell: the current session might be editing
+        // a file or running a custom program that process detection cannot identify.
+        activity.getTermuxTerminalSessionClient().addNewSession(false, agent.name);
+        TerminalSession target = activity.getCurrentSession();
+        if (target == null || target == current) return;
+        String workspace = activity.getSharedPreferences("ZeroCodePrefs", Context.MODE_PRIVATE)
+                .getString("workspace_path", TermuxConstants.TERMUX_HOME_DIR_PATH);
+        target.write(cliAgentManager.buildLaunchCommand(agent, "", workspace) + "\r");
     }
+
     public void installAgent(String agentId) {
         CLIAgentManager.CLIAgent agent = cliAgentManager.findAgentById(agentId);
         if (agent == null || agent.installCommand == null || agent.installCommand.isEmpty()) {
@@ -332,7 +287,7 @@ public class AIChatManager {
                             handler.postDelayed(() -> s.write(
                                     "clear && " + installCmd
                                             + " && echo '' && echo '[Xyz.IDE] " + agent.name + " installed!'"
-                                            + " || echo '[Xyz.IDE] Install failed — check errors above.'\r\n"),
+                                            + " || echo '[Xyz.IDE] Install failed â€” check errors above.'\r\n"),
                                     900);
                         } else if (retries < 25) {
                             retries++;
@@ -373,7 +328,7 @@ public class AIChatManager {
             } else {
                 android.widget.Toast.makeText(
                         activity,
-                        "Saved CRASH_REPORT.md — prompt copied to clipboard!",
+                        "Saved CRASH_REPORT.md â€” prompt copied to clipboard!",
                         android.widget.Toast.LENGTH_LONG).show();
             }
         }, 700);

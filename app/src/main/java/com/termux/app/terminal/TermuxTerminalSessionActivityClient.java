@@ -29,6 +29,7 @@ import com.termux.shared.termux.settings.properties.TermuxPropertyConstants;
 import com.termux.shared.termux.terminal.io.BellHandler;
 import com.termux.shared.logger.Logger;
 import com.termux.terminal.TerminalColors;
+import com.termux.terminal.TerminalBuffer;
 import com.termux.terminal.TerminalSession;
 import com.termux.terminal.TerminalSessionClient;
 import com.termux.terminal.TextStyle;
@@ -219,6 +220,9 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         // Store current session in shared preferences so that it can be restored later in
         // {@link #onStart} if needed.
         setCurrentStoredSession();
+        authScanHandler.removeCallbacks(authTrailingScan);
+        authTrailingScanPending = false;
+        lastAuthBuffer = null;
 
         // Release mBellSoundPool resources, specially to prevent exceptions like the following to be thrown
         // java.util.concurrent.TimeoutException: android.media.SoundPool.finalize() timed out after 10 seconds
@@ -250,13 +254,15 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
     private final android.os.Handler authScanHandler =
             new android.os.Handler(android.os.Looper.getMainLooper());
     private boolean authTrailingScanPending = false;
+    private TerminalBuffer lastAuthBuffer;
+    private long lastAuthScroll;
     private final Runnable authTrailingScan = new Runnable() {
         @Override
         public void run() {
             authTrailingScanPending = false;
             lastAuthUrlCheckTime = System.currentTimeMillis();
             TerminalSession current = mActivity.getCurrentSession();
-            if (current != null) checkTerminalForAuthUrl(current);
+            if (current != null && mActivity.isVisible()) checkTerminalForAuthUrl(current, false);
         }
     };
 
@@ -274,7 +280,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             }
             if (now - lastAuthUrlCheckTime > 2000) { // Check every 2s max
                 lastAuthUrlCheckTime = now;
-                checkTerminalForAuthUrl(changedSession);
+                checkTerminalForAuthUrl(changedSession, false);
             } else if (!authTrailingScanPending) {
                 // Throttled — but the settled text still gets scanned
                 // once, shortly after output stops.
@@ -295,7 +301,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         TerminalSession current = mActivity.getCurrentSession();
         if (current == null) return;
         lastAuthUrlCheckTime = System.currentTimeMillis();
-        checkTerminalForAuthUrl(current);
+        checkTerminalForAuthUrl(current, true);
     }
 
     /**
@@ -329,12 +335,20 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
      */
     private static final int AUTH_SCAN_TAIL_CHARS = 60000;
 
-    private void checkTerminalForAuthUrl(TerminalSession session) {
-        if (session.getEmulator() == null || session.getEmulator().getScreen() == null) return;
-        String transcript = session.getEmulator().getScreen().getTranscriptTextWithFullLinesJoined();
-        if (transcript == null || transcript.isEmpty()) return;
-        String tail = transcript.length() > AUTH_SCAN_TAIL_CHARS
-                ? transcript.substring(transcript.length() - AUTH_SCAN_TAIL_CHARS) : transcript;
+    private void checkTerminalForAuthUrl(TerminalSession session, boolean onDisplay) {
+        if (session.getEmulator() == null) return;
+        TerminalBuffer buffer = session.getEmulator().getScreen();
+        if (buffer == null) return;
+        long scroll = buffer.getScrolledRows();
+        // Cursor-painted TUIs can change any visible row. Include newly scrolled
+        // rows plus overlap for login URLs split across output callbacks.
+        int history = buffer.getActiveTranscriptRows();
+        if (!onDisplay && buffer == lastAuthBuffer) {
+            history = (int) Math.min(history, scroll - lastAuthScroll + 64);
+        }
+        lastAuthBuffer = buffer;
+        lastAuthScroll = scroll;
+        String tail = buffer.getRecentTranscriptText(history, AUTH_SCAN_TAIL_CHARS);
         if (AuthUrlOpener.findAuthUrl(tail) != null) {
             mActivity.runOnUiThread(() ->
                     AuthUrlOpener.openAuthUrlIfPresent(mActivity, tail, "agent"));
@@ -389,10 +403,8 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
 
         if (session.getEmulator() == null || session.getEmulator().getScreen() == null) return;
         
-        String transcript = session.getEmulator().getScreen().getTranscriptTextWithFullLinesJoined();
-        if (transcript == null || transcript.isEmpty()) return;
-        
-        String last3000 = transcript.length() > 3000 ? transcript.substring(transcript.length() - 3000) : transcript;
+        TerminalBuffer buffer = session.getEmulator().getScreen();
+        String last3000 = buffer.getRecentTranscriptText(buffer.getActiveTranscriptRows(), 3000);
         ErrorDetector.DetectedError error = ErrorDetector.detect(last3000, null);
 
         if (error != null) {
@@ -464,6 +476,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             return;
         }
 
+        service.releaseWakeLockIfIdle();
         int index = service.getIndexOfSession(finishedSession);
 
         // For plugin commands that expect the result back, we should immediately close the session
@@ -621,7 +634,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
         // screen — including a login screen printed earlier, which never
         // got an auth scan (text changes only scan the CURRENT session).
         lastAuthUrlCheckTime = System.currentTimeMillis();
-        checkTerminalForAuthUrl(session);
+        checkTerminalForAuthUrl(session, true);
 
         // We call the following even when the session is already being displayed since config may
         // be stale, like current session not selected or scrolled to.
@@ -718,6 +731,7 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                 String distro = mActivity.getSharedPreferences("ZeroCodePrefs", android.content.Context.MODE_PRIVATE)
                     .getString("workshop_distro", "ubuntu");
                 if (!distro.matches("[a-z][a-z0-9_.-]*")) distro = "ubuntu";
+                CLIAgentManager.ensureGuestShellProfile(distro);
                 String bootScript = "export TERMUX_PKG_NO_MIRROR_SELECT=1; " +
                     "if ! command -v proot-distro &> /dev/null; then " +
                     "echo -e '\\e[1;32m[Xyz.IDE] Installing Ubuntu CLI Workshop Environment...\\e[0m'; " +
@@ -727,8 +741,17 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                     "echo -e '\\e[1;34m[Xyz.IDE] Downloading " + distro + " Rootfs (This may take a few minutes)...\\e[0m'; " +
                     "proot-distro install " + distro + "; " +
                     "fi; " +
+                    "for _rf in \"$PREFIX/var/lib/proot-distro/containers/" + distro + "/rootfs\" \"$PREFIX/var/lib/proot-distro/installed-rootfs/" + distro + "\"; do " +
+                    "[ -d \"$_rf/etc\" ] || continue; " +
+                    "[ -f \"$_rf/etc/profile.d/xyzide.sh\" ] || { mkdir -p \"$_rf/etc/profile.d\" \"$_rf/root\"; printf '%s\\n' "
+                    + CLIAgentManager.singleQuote(CLIAgentManager.buildGuestShellProfileSnippet())
+                    + " > \"$_rf/etc/profile.d/xyzide.sh\"; cat \"$_rf/etc/profile.d/xyzide.sh\" >> \"$_rf/etc/bash.bashrc\"; cat \"$_rf/etc/profile.d/xyzide.sh\" >> \"$_rf/root/.bashrc\"; }; " +
+                    "done; " +
                     "echo -e '\\e[1;32m[Xyz.IDE] Starting " + distro + " CLI Workshop...\\e[0m'; " +
-                    "proot-distro login " + distro + " || { echo -e '\\e[1;31m[Xyz.IDE] Failed to start " + distro + ". Dropping to bash...\\e[0m'; bash; }";
+                    "mkdir -p " + CLIAgentManager.singleQuote(TermuxConstants.TERMUX_HOME_DIR_PATH) + " 2>/dev/null || true; " +
+                    "proot-distro login " + distro + " --bind "
+                    + CLIAgentManager.singleQuote(TermuxConstants.TERMUX_HOME_DIR_PATH + ":" + TermuxConstants.TERMUX_HOME_DIR_PATH)
+                    + " || { echo -e '\\e[1;31m[Xyz.IDE] Failed to start " + distro + ". Dropping to bash...\\e[0m'; bash; }";
                 arguments = new String[]{"-c", bootScript};
             }
 

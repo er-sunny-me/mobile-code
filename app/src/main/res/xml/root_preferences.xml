@@ -9,6 +9,11 @@
             app:layout="@layout/preference_vsc_item"/>
     </PreferenceCategory>
 
+    <PreferenceCategory app:title="Free AI Providers &amp; 9Router">
+        <com.termux.app.preferences.FreeAIProvidersPreference
+            app:key="free_ai_providers" />
+    </PreferenceCategory>
+
     <PreferenceCategory app:title="Coding Agents">
         <com.termux.app.preferences.AIKeysPreference
             app:key="ai_settings_keys" />

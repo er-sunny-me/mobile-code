@@ -139,13 +139,11 @@ public class AgentRunner {
         if (dir.isDirectory()) pb.directory(dir);
 
         // Mirror the environment TermuxService gives the login shell.
-        pb.environment().put("PREFIX", TermuxConstants.TERMUX_PREFIX_DIR_PATH);
-        pb.environment().put("HOME", TermuxConstants.TERMUX_HOME_DIR_PATH);
+        CLIAgentManager.applyTermuxHostEnv(pb.environment());
         pb.environment().put("PATH", TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/"
                 + ":" + TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/applets"
                 + ":/system/bin:/system/xbin");
         pb.environment().put("LD_LIBRARY_PATH", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/lib");
-        pb.environment().put("TMPDIR", TermuxConstants.TERMUX_PREFIX_DIR_PATH + "/tmp");
         pb.environment().put("TERM", "xterm-256color");
         pb.environment().put("LANG", "en_US.UTF-8");
         pb.environment().put("TERMUX_PKG_NO_MIRROR_SELECT", "1");

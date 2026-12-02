@@ -1,12 +1,15 @@
 package com.termux.app.setup;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
 import java.io.File;
+import java.util.Properties;
 
 /** Pure-helper tests for the APK workshop bundle (no Android framework needed). */
 public class WorkshopBundleInstallerTest {
@@ -67,9 +70,10 @@ public class WorkshopBundleInstallerTest {
     public void bundledSnippetsVerifyTheBinary() {
         // Every snippet must end in a check whose exit code proves success,
         // because the wizard treats a zero exit as "installed".
-        assertTrue(WorkshopBundleInstaller
-                .bundledAgentInstallSnippet("antigravity", "/c/agy.tar.gz")
-                .contains("command -v agy"));
+        String agySnippet = WorkshopBundleInstaller
+                .bundledAgentInstallSnippet("antigravity", "/c/agy.tar.gz");
+        assertTrue(agySnippet.contains("command -v agy"));
+        assertTrue(agySnippet.contains("/usr/local/bin/agy"));
         assertTrue(WorkshopBundleInstaller
                 .bundledAgentInstallSnippet("opencode", "/c/oc.tar.gz")
                 .contains(".opencode/bin/opencode"));
@@ -108,5 +112,60 @@ public class WorkshopBundleInstallerTest {
         assertTrue(new File(dest, "ok/hello.txt").isFile());
         assertTrue(!new File(dir, "evil.txt").exists()
                 && !new File(dest, "evil.txt").exists());
+    }
+
+    @Test
+    public void nodeAndProotBundleKeysAndDetectionWork() {
+        assertEquals("debs.proot.arm64", WorkshopBundleInstaller.bundledProotDebsKey("arm64"));
+        assertNull(WorkshopBundleInstaller.bundledProotDebsKey("x86_64"));
+        assertEquals("bundle.node.npm.arm64", WorkshopBundleInstaller.bundledNodeBundleKey("arm64"));
+        assertNull(WorkshopBundleInstaller.bundledNodeBundleKey("x86_64"));
+        assertEquals("assistant.hermes.arm64", WorkshopBundleInstaller.bundledHermesKey("arm64"));
+        assertNull(WorkshopBundleInstaller.bundledHermesKey("x86_64"));
+
+        assertTrue(WorkshopBundleInstaller.isNodeBundledAgent("claude_code"));
+        assertTrue(WorkshopBundleInstaller.isNodeBundledAgent("codex"));
+        assertTrue(WorkshopBundleInstaller.isNodeBundledAgent("kilo"));
+        assertTrue(WorkshopBundleInstaller.isNodeBundledAgent("github_copilot"));
+        assertTrue(WorkshopBundleInstaller.isNodeBundledAgent("openclaw"));
+        assertFalse(WorkshopBundleInstaller.isNodeBundledAgent("antigravity"));
+        assertFalse(WorkshopBundleInstaller.isNodeBundledAgent("hermes"));
+
+        Properties manifest = new Properties();
+        manifest.setProperty("agent.agy.arm64.file", "agents/arm64/agy.tar.bin");
+        manifest.setProperty("bundle.node.npm.arm64.file", "agents/arm64/node-npm-arm64.tar.bin");
+        manifest.setProperty("assistant.hermes.arm64.file", "agents/arm64/hermes-arm64.tar.bin");
+        assertTrue(WorkshopBundleInstaller.hasOfflinePackageForAgent(manifest, "antigravity", "arm64"));
+        assertTrue(WorkshopBundleInstaller.hasOfflinePackageForAgent(manifest, "claude_code", "arm64"));
+        assertTrue(WorkshopBundleInstaller.hasOfflinePackageForAgent(manifest, "openclaw", "arm64"));
+        assertTrue(WorkshopBundleInstaller.hasOfflinePackageForAgent(manifest, "hermes", "arm64"));
+        assertFalse(WorkshopBundleInstaller.hasOfflinePackageForAgent(manifest, "nod", "arm64"));
+        assertFalse(WorkshopBundleInstaller.hasOfflinePackageForAgent(manifest, "claude_code", "x86_64"));
+    }
+
+    @Test
+    public void prootDebInstallAndNodeAgentSnippetsUseOfflineWrapperAndConfig() {
+        String prootCmd = WorkshopBundleInstaller.buildProotDebsInstallCommand(
+                "/tmp/proot-debs.tar.bin", "/data/data/com.xyzide/files/usr");
+        assertTrue(prootCmd.contains("dpkg-wrapper' --install --force-depends"));
+        assertTrue(prootCmd.contains("command -v proot-distro"));
+
+        String claudeCmd = WorkshopBundleInstaller.bundledNodeAgentInstallSnippet(
+                "claude_code", "/tmp/node-npm-arm64.tar.bin");
+        assertNotNull(claudeCmd);
+        assertTrue(claudeCmd.contains("tar -xzpf '/tmp/node-npm-arm64.tar.bin' -C /usr/local"));
+        assertTrue(claudeCmd.contains("/usr/local/bin/claude"));
+
+        String clawCmd = WorkshopBundleInstaller.bundledNodeAgentInstallSnippet(
+                "openclaw", "/tmp/node-npm-arm64.tar.bin");
+        assertNotNull(clawCmd);
+        assertTrue(clawCmd.contains("gateway.mode local"));
+        assertNull(WorkshopBundleInstaller.bundledNodeAgentInstallSnippet("hermes", "/tmp/node.tar.bin"));
+
+        String hermesCmd = WorkshopBundleInstaller.bundledHermesInstallSnippet("/tmp/hermes-arm64.tar.bin");
+        assertNotNull(hermesCmd);
+        assertTrue(hermesCmd.contains("--offline --no-index --find-links"));
+        assertTrue(hermesCmd.contains("config.yaml"));
+        assertTrue(hermesCmd.contains("command -v hermes"));
     }
 }

@@ -19,6 +19,7 @@ public final class TerminalBuffer {
     private int mActiveTranscriptRows = 0;
     /** The index in the circular buffer where the visible screen starts. */
     private int mScreenFirstRow = 0;
+    private long scrolledRows;
 
     /**
      * Create a transcript screen.
@@ -49,6 +50,37 @@ public final class TerminalBuffer {
         return getSelectedText(0, -getActiveTranscriptRows(), mColumns, mScreenRows, true, true).trim();
     }
 
+    public long getScrolledRows() {
+        return scrolledRows;
+    }
+
+    /** Read visible rows and recent scrollback, stopping once the trimmed suffix is complete. */
+    public String getRecentTranscriptText(int historyRows, int maxChars) {
+        if (maxChars <= 0) return "";
+        int first = -Math.min(Math.max(0, historyRows), getActiveTranscriptRows());
+        int end = mScreenRows - 1;
+        java.util.ArrayDeque<String> parts = new java.util.ArrayDeque<>();
+        int remaining = maxChars;
+        while (end >= first && remaining > 0) {
+            int start = Math.max(first, end - 63);
+            String part = getSelectedText(0, start, mColumns, end, true, true, end < mScreenRows - 1);
+            if (parts.isEmpty()) {
+                int length = part.length();
+                while (length > 0 && part.charAt(length - 1) <= ' ') length--;
+                part = part.substring(0, length);
+            }
+            if (!part.isEmpty()) {
+                if (part.length() > remaining) part = part.substring(part.length() - remaining);
+                parts.addFirst(part);
+                remaining -= part.length();
+            }
+            end = start - 1;
+        }
+        StringBuilder result = new StringBuilder(maxChars - remaining);
+        for (String part : parts) result.append(part);
+        return remaining > 0 ? result.toString().trim() : result.toString();
+    }
+
     public String getSelectedText(int selX1, int selY1, int selX2, int selY2) {
         return getSelectedText(selX1, selY1, selX2, selY2, true);
     }
@@ -58,6 +90,11 @@ public final class TerminalBuffer {
     }
 
     public String getSelectedText(int selX1, int selY1, int selX2, int selY2, boolean joinBackLines, boolean joinFullLines) {
+        return getSelectedText(selX1, selY1, selX2, selY2, joinBackLines, joinFullLines, false);
+    }
+
+    private String getSelectedText(int selX1, int selY1, int selX2, int selY2, boolean joinBackLines,
+                                   boolean joinFullLines, boolean includeLastNewline) {
         final StringBuilder builder = new StringBuilder();
         final int columns = mColumns;
 
@@ -100,7 +137,7 @@ public final class TerminalBuffer {
 
             boolean lineFillsWidth = lastPrintingCharIndex == x2Index - 1;
             if ((!joinBackLines || !rowLineWrap) && (!joinFullLines || !lineFillsWidth)
-                && row < selY2 && row < mScreenRows - 1) builder.append('\n');
+                && (row < selY2 || includeLastNewline) && row < mScreenRows - 1) builder.append('\n');
         }
         return builder.toString();
     }
@@ -392,6 +429,7 @@ public final class TerminalBuffer {
         blockCopyLinesDown(externalToInternalRow(bottomMargin), mScreenRows - bottomMargin);
 
         // Update the screen location in the ring buffer:
+        scrolledRows++;
         mScreenFirstRow = (mScreenFirstRow + 1) % mTotalRows;
         // Note that the history has grown if not already full:
         if (mActiveTranscriptRows < mTotalRows - mScreenRows) mActiveTranscriptRows++;

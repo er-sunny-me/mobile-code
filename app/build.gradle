@@ -263,6 +263,9 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
 //   -PbundleWorkshop=0  (opt out: no rootfs, wizard downloads Ubuntu too)
 //   -PbundleAgents=1    (opt in: bundle agent binaries ~90MB)
 //   -PbundleBigAgents=1 (opt in: also bundle grok ~160MB + kiro ~130MB)
+//   -PbundleNodeAgents=1 (opt in: bundle Node v22 + openclaw/claude/codex/kilo/copilot for arm64)
+//   -PbundleHermes=1     (opt in: bundle Hermes Agent + uv + Python 3.14 + arm64 wheels)
+//   -PbundleProotDebs=1  (opt in: bundle Termux aarch64 proot/proot-distro .debs)
 // The whole directory is git-ignored; the task re-downloads when missing.
 // Failures are loud warnings, never build breakers: the setup wizard falls
 // back to network install when a bundled file is absent.
@@ -271,6 +274,9 @@ ext {
     bundleWorkshop = (findProperty("bundleWorkshop") ?: "1") != "0"
     bundleAgents = (findProperty("bundleAgents") ?: "0") != "0"
     bundleBigAgents = (findProperty("bundleBigAgents") ?: "0") != "0"
+    bundleNodeAgents = (findProperty("bundleNodeAgents") ?: "0") != "0"
+    bundleHermes = (findProperty("bundleHermes") ?: "0") != "0"
+    bundleProotDebs = (findProperty("bundleProotDebs") ?: "0") != "0"
 }
 
 def sha256Hex(File file) {
@@ -329,9 +335,14 @@ tasks.register('downloadWorkshopBundle') {
     def workshopEnabled = project.ext.bundleWorkshop
     def agentsEnabled = project.ext.bundleAgents
     def bigAgentsEnabled = project.ext.bundleBigAgents
+    def nodeAgentsEnabled = project.ext.bundleNodeAgents
+    def hermesEnabled = project.ext.bundleHermes
+    def prootDebsEnabled = project.ext.bundleProotDebs
     def assetsDir = new File(projectDir, "src/main/assets/workshop")
+    def repoRoot = rootDir
+    def gradleBuildDir = buildDir
     doLast {
-        if (!workshopEnabled && !agentsEnabled) {
+        if (!workshopEnabled && !agentsEnabled && !nodeAgentsEnabled && !hermesEnabled && !prootDebsEnabled) {
             logger.lifecycle("Workshop bundle: disabled via properties, skipping.")
             return
         }
@@ -478,6 +489,173 @@ tasks.register('downloadWorkshopBundle') {
             }
         }
 
+        // ---- Bundled Termux proot/proot-distro + Python .debs (arm64, offline) ----
+        if (prootDebsEnabled) {
+            try {
+                def debKey = "debs.proot.arm64"
+                def debTarDest = new File(assetsDir, "debs/arm64/proot-debs.tar.bin")
+                def debRecorded = manifest.getProperty(debKey + ".sha256")
+                def debSchemaOk = "closure-v2".equals(manifest.getProperty(debKey + ".schema"))
+                def debCountOk = "23".equals(manifest.getProperty(debKey + ".count"))
+                if (!debSchemaOk || !debCountOk || need(debKey, debTarDest, debRecorded)) {
+                    logger.lifecycle("Workshop bundle: fetching Termux aarch64 proot-distro + Python dependency closure ...")
+                    def repoBase = "https://packages.termux.dev/apt/termux-main/"
+                    def seedPkgs = ["proot-distro", "proot", "ncurses", "ncurses-utils"]
+                    def pkgTargets = [
+                        "proot-distro": "pool/main/p/proot-distro/proot-distro_5.10.3_all.deb",
+                        "proot": "pool/main/p/proot/proot_5.1.107.102_aarch64.deb",
+                        "libtalloc": "pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb",
+                        "libandroid-shmem": "pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb",
+                        "ncurses": "pool/main/n/ncurses/ncurses_6.6.20260307+really6.5.20250830_aarch64.deb",
+                        "ncurses-utils": "pool/main/n/ncurses-utils/ncurses-utils_6.6.20260307+really6.5.20250830_aarch64.deb"
+                    ]
+                    try {
+                        def idxConn = URI.create(repoBase + "dists/stable/main/binary-aarch64/Packages.gz").toURL().openConnection()
+                        idxConn.setConnectTimeout(30000)
+                        idxConn.setReadTimeout(60000)
+                        def pkgIndex = [:]
+                        idxConn.inputStream.withStream { raw ->
+                            new java.util.zip.GZIPInputStream(raw).withReader("UTF-8") { reader ->
+                                def cur = [:]
+                                String line
+                                while ((line = reader.readLine()) != null) {
+                                    if (line.isEmpty()) {
+                                        if (cur.Package) pkgIndex[cur.Package] = cur
+                                        cur = [:]
+                                    } else if (line.startsWith("Package: ")) {
+                                        cur.Package = line.substring(9).trim()
+                                    } else if (line.startsWith("Depends: ")) {
+                                        cur.Depends = line.substring(9).trim()
+                                    } else if (line.startsWith("Filename: ")) {
+                                        cur.Filename = line.substring(10).trim()
+                                    }
+                                }
+                                if (cur.Package) pkgIndex[cur.Package] = cur
+                            }
+                        }
+                        if (!pkgIndex.isEmpty()) {
+                            def resolved = [:]
+                            def queue = new LinkedList<String>(seedPkgs)
+                            while (!queue.isEmpty()) {
+                                def name = queue.poll()
+                                if (resolved.containsKey(name)) continue
+                                def meta = pkgIndex[name]
+                                if (meta == null || !meta.Filename) continue
+                                resolved[name] = meta.Filename
+                                if (meta.Depends) {
+                                    for (part in meta.Depends.split(",")) {
+                                        def dep = part.trim().split("\\|")[0].trim().split("\\(")[0].trim()
+                                        if (dep && !resolved.containsKey(dep)) {
+                                            queue.add(dep)
+                                        }
+                                    }
+                                }
+                            }
+                            if (!resolved.isEmpty()) pkgTargets = resolved
+                        }
+                    } catch (Exception e) {
+                        logger.warn("Workshop bundle: Packages.gz lookup fell back to pinned filenames: " + e.getMessage())
+                    }
+                    logger.lifecycle("Workshop bundle: downloading " + pkgTargets.size() + " .deb packages ...")
+                    def tmpDebDir = new File(gradleBuildDir, "tmp/proot-debs-arm64")
+                    if (tmpDebDir.exists()) tmpDebDir.deleteDir()
+                    tmpDebDir.mkdirs()
+                    def allOk = true
+                    for (entry in pkgTargets.entrySet()) {
+                        def fname = new File(entry.value).getName().replace(":", "_")
+                        def debFile = new File(tmpDebDir, fname)
+                        if (!fetchUrl(repoBase + entry.value, debFile)) {
+                            allOk = false
+                            break
+                        }
+                    }
+                    if (allOk) {
+                        debTarDest.parentFile.mkdirs()
+                        ant.tar(destfile: debTarDest, compression: "gzip") {
+                            fileset(dir: tmpDebDir, includes: "*.deb")
+                        }
+                        manifest.setProperty(debKey + ".file", "debs/arm64/proot-debs.tar.bin")
+                        manifest.setProperty(debKey + ".sha256", sha256Hex(debTarDest))
+                        manifest.setProperty(debKey + ".size", String.valueOf(debTarDest.length()))
+                        manifest.setProperty(debKey + ".count", String.valueOf(pkgTargets.size()))
+                        manifest.setProperty(debKey + ".schema", "closure-v2")
+                        changed = true
+                    }
+                }
+            } catch (Exception e) {
+                logger.warn("Workshop bundle: proot-debs skipped: " + e.getMessage())
+            }
+        }
+
+        def runPythonBundler = { File script, File destTar, File cacheDir ->
+            def pyBin = System.getProperty("os.name").toLowerCase().contains("win") ? "python" : "python3"
+            def pb = new ProcessBuilder(
+                pyBin,
+                "-u",
+                script.absolutePath,
+                "--output", destTar.absolutePath,
+                "--cache-dir", cacheDir.absolutePath
+            )
+            pb.directory(repoRoot)
+            pb.redirectErrorStream(true)
+            def proc = pb.start()
+            proc.outputStream.close()
+            proc.inputStream.eachLine { line -> logger.lifecycle(line) }
+            return proc.waitFor()
+        }
+
+        // ---- Bundled Node.js v22 + npm coding CLIs + OpenClaw (arm64, offline) ----
+        if (nodeAgentsEnabled) {
+            try {
+                def nodeKey = "bundle.node.npm.arm64"
+                def nodeTarDest = new File(assetsDir, "agents/arm64/node-npm-arm64.tar.bin")
+                def nodeRecorded = manifest.getProperty(nodeKey + ".sha256")
+                if (need(nodeKey, nodeTarDest, nodeRecorded)) {
+                    def script = new File(repoRoot, "scripts/build_node_npm_bundle.py")
+                    def cacheDir = new File(gradleBuildDir, "tmp/node-npm-bundle-cache")
+                    logger.lifecycle("Workshop bundle: building Node v22 + npm CLI bundle (openclaw, claude, codex, kilo, copilot) ...")
+                    def exitCode = runPythonBundler(script, nodeTarDest, cacheDir)
+                    if (exitCode == 0 && nodeTarDest.exists()) {
+                        manifest.setProperty(nodeKey + ".file", "agents/arm64/node-npm-arm64.tar.bin")
+                        manifest.setProperty(nodeKey + ".sha256", sha256Hex(nodeTarDest))
+                        manifest.setProperty(nodeKey + ".size", String.valueOf(nodeTarDest.length()))
+                        manifest.setProperty(nodeKey + ".packages", "openclaw@latest @anthropic-ai/claude-code @openai/codex @kilocode/cli @github/copilot")
+                        changed = true
+                    } else {
+                        logger.warn("Workshop bundle: Node/npm bundle script exited with code " + exitCode)
+                    }
+                }
+            } catch (Exception e) {
+                logger.warn("Workshop bundle: node-npm bundle skipped: " + e.getMessage())
+            }
+        }
+
+        // ---- Bundled Hermes Agent (uv + CPython 3.14 + aarch64 wheels, arm64 offline) ----
+        if (hermesEnabled) {
+            try {
+                def hermesKey = "assistant.hermes.arm64"
+                def hermesTarDest = new File(assetsDir, "agents/arm64/hermes-arm64.tar.bin")
+                def hermesRecorded = manifest.getProperty(hermesKey + ".sha256")
+                if (need(hermesKey, hermesTarDest, hermesRecorded)) {
+                    def script = new File(repoRoot, "scripts/build_hermes_bundle.py")
+                    def cacheDir = new File(gradleBuildDir, "tmp/hermes-bundle-cache")
+                    logger.lifecycle("Workshop bundle: building Hermes Agent arm64 offline bundle (uv + Python 3.14 + wheels) ...")
+                    def exitCode = runPythonBundler(script, hermesTarDest, cacheDir)
+                    if (exitCode == 0 && hermesTarDest.exists()) {
+                        manifest.setProperty(hermesKey + ".file", "agents/arm64/hermes-arm64.tar.bin")
+                        manifest.setProperty(hermesKey + ".sha256", sha256Hex(hermesTarDest))
+                        manifest.setProperty(hermesKey + ".size", String.valueOf(hermesTarDest.length()))
+                        manifest.setProperty(hermesKey + ".target", ".local/bin/hermes")
+                        changed = true
+                    } else {
+                        logger.warn("Workshop bundle: Hermes bundle script exited with code " + exitCode)
+                    }
+                }
+            } catch (Exception e) {
+                logger.warn("Workshop bundle: Hermes bundle skipped: " + e.getMessage())
+            }
+        }
+
         manifest.setProperty("bundle.version", "1")
         manifestFile.parentFile.mkdirs()
         manifestFile.withOutputStream { manifest.store(it, "Mobile Code workshop bundle — generated, do not edit") }
@@ -491,7 +669,7 @@ tasks.register('downloadWorkshopBundle') {
 afterEvaluate {
     android.applicationVariants.all { variant ->
         variant.javaCompileProvider.get().dependsOn(downloadBootstraps)
-        if (project.ext.bundleWorkshop || project.ext.bundleAgents) {
+        if (project.ext.bundleWorkshop || project.ext.bundleAgents || project.ext.bundleNodeAgents || project.ext.bundleHermes || project.ext.bundleProotDebs) {
             try {
                 variant.mergeAssetsProvider.get().dependsOn(downloadWorkshopBundle)
             } catch (Exception ignored) {

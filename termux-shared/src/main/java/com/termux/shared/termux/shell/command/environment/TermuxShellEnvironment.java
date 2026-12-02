@@ -77,6 +77,18 @@ public class TermuxShellEnvironment extends AndroidShellEnvironment {
 
         environment.put(ENV_HOME, TermuxConstants.TERMUX_HOME_DIR_PATH);
         environment.put(ENV_PREFIX, TermuxConstants.TERMUX_PREFIX_DIR_PATH);
+        environment.put("TERMUX__HOME", TermuxConstants.TERMUX_HOME_DIR_PATH);
+        environment.put("TERMUX__PREFIX", TermuxConstants.TERMUX_PREFIX_DIR_PATH);
+        if (!environment.containsKey(TermuxAppShellEnvironment.ENV_TERMUX_APP__PACKAGE_NAME)) {
+            environment.put(TermuxAppShellEnvironment.ENV_TERMUX_APP__PACKAGE_NAME, TermuxConstants.TERMUX_PACKAGE_NAME);
+        }
+        if (!environment.containsKey(TermuxAppShellEnvironment.ENV_TERMUX_VERSION)) {
+            String ver = "0.1.3";
+            if (termuxAppEnvironment != null && termuxAppEnvironment.containsKey(TermuxAppShellEnvironment.ENV_TERMUX_VERSION)) {
+                ver = termuxAppEnvironment.get(TermuxAppShellEnvironment.ENV_TERMUX_VERSION);
+            }
+            environment.put(TermuxAppShellEnvironment.ENV_TERMUX_VERSION, ver);
+        }
 
         // If failsafe is not enabled, then we keep default PATH and TMPDIR so that system binaries can be used
         if (!isFailSafe) {

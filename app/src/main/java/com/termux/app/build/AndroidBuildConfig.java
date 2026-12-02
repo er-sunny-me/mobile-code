@@ -553,14 +553,32 @@ public final class AndroidBuildConfig {
     public static void syncWorkspaceAgentDocs(File workspace, String prefixPath,
                                               String buildMode, boolean localToolchainReady,
                                               String cloudSummary) {
-        if (workspace == null || !workspace.isDirectory()) return;
         String buildSection = buildAgentContextSection(prefixPath, buildMode, localToolchainReady, cloudSummary);
         boolean playwrightReady = BrowserAutomationConfig.isPlaywrightReady(prefixPath);
         String browserSection = BrowserAutomationConfig.buildBrowserAgentContextSection(playwrightReady);
         String agentSetupSection = com.termux.app.terminal.CLIAgentManager.buildAgentSetupContextSection();
         String dualMachineSection = com.termux.app.terminal.CLIAgentManager.buildDualMachineContextSection();
+
+        if (workspace != null && workspace.isDirectory()) {
+            syncAgentDocsIntoDir(workspace, buildSection, browserSection, agentSetupSection, dualMachineSection);
+        }
+        // Mirror the exact same docs into the installed proot container's /root home so
+        // CLI agents started in /root always find GEMINI.md / AGENTS.md / CLAUDE.md.
+        File workshopRootHome = com.termux.app.terminal.CLIAgentManager.installedWorkshopRootHomeDir();
+        if (workshopRootHome != null && (workspace == null || !workshopRootHome.equals(workspace))) {
+            if (workshopRootHome.getParentFile() != null && workshopRootHome.getParentFile().isDirectory()) {
+                workshopRootHome.mkdirs();
+                if (workshopRootHome.isDirectory()) {
+                    syncAgentDocsIntoDir(workshopRootHome, buildSection, browserSection, agentSetupSection, dualMachineSection);
+                }
+            }
+        }
+    }
+
+    private static void syncAgentDocsIntoDir(File targetDir, String buildSection, String browserSection,
+                                             String agentSetupSection, String dualMachineSection) {
         for (String fileName : new String[]{"GEMINI.md", "AGENTS.md", "CLAUDE.md"}) {
-            File target = new File(workspace, fileName);
+            File target = new File(targetDir, fileName);
             try {
                 String existing = readSmallText(target);
                 String updated = upsertMarkedSection(existing, CONTEXT_START, CONTEXT_END, buildSection);
