@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:09090b,50:111827,100:0284c7&height=210&section=header&text=Xyz.IDE&fontSize=70&fontColor=ffffff&fontAlignY=40&desc=Pocket%20AI%20Coding%20Workstation%20on%20Android&descAlignY=63&descSize=16" alt="Xyz.IDE Banner" />
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:09090f,50:1e1b4b,100:6366f1&height=210&section=header&text=Xyz.IDE&fontSize=70&fontColor=ffffff&fontAlignY=40&desc=Pocket%20AI%20Coding%20Workstation%20on%20Android&descAlignY=63&descSize=16" alt="Xyz.IDE Banner" />
 
 <img src="art/xyzide-logo.png" width="112" height="112" alt="Xyz.IDE Logo" />
 
@@ -145,5 +145,5 @@ Output APKs: `app/build/outputs/apk/debug/MobileCode-v0.1.3-debug_<abi>.apk`
 - **License:** Open-source under **[GPLv3](LICENSE.md)**, built on [Termux](https://github.com/termux/termux-app).
 
 <div align="center">
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:09090b,50:111827,100:0284c7&height=90&section=footer" alt="Footer" />
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:09090f,50:1e1b4b,100:6366f1&height=90&section=footer" alt="Footer" />
 </div>
