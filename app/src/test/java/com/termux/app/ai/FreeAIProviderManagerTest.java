@@ -82,6 +82,7 @@ public class FreeAIProviderManagerTest {
     public void mobile9RouterCommandsIncludeHeadlessAndHeapGuards() {
         String install = FreeAIProviderManager.buildInstall9RouterCommand();
         assertTrue(install.contains("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1"));
+        assertTrue(install.contains("setup_24.x"));
         assertTrue(install.contains("tar -xzf /tmp/9router-latest.tgz"));
         assertTrue(install.contains(".next-cli-build/BUILD_ID"));
         assertTrue(install.contains("command -v 9router"));

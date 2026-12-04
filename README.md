@@ -28,7 +28,7 @@
 
 ## ✨ Why Xyz.IDE?
 
-**Xyz.IDE** (`com.xyzide`) turns any Android phone into a **Dual-Machine AI IDE**: Android handles the editor, built-in browser, settings UI, and APK builds, while an isolated **Ubuntu PRoot Linux** container runs Node 22, Python, Git, Playwright, Coding CLIs, and Personal AI Assistants cleanly.
+**Xyz.IDE** (`com.xyzide`) turns any Android phone into a **Dual-Machine AI IDE**: Android handles the editor, built-in browser, settings UI, and APK builds, while an isolated **Ubuntu PRoot Linux** container runs Node 24, Python, Git, Playwright, Coding CLIs, and Personal AI Assistants cleanly.
 
 <table>
   <tr>
@@ -122,7 +122,7 @@ cd mobile-code
 # Build Normal Debug APKs (Ubuntu PRoot bundled ~57MB)
 ./gradlew :app:assembleDebug
 
-# Build Complete Offline Mega APK (ARM64: Ubuntu + CLIs + Node 22 + Hermes + proot debs)
+# Build Complete Offline Mega APK (ARM64: Ubuntu + CLIs + Node 24 + Hermes + proot debs)
 ./gradlew :app:downloadWorkshopBundle :app:assembleDebug \
   -PbundleWorkshop=1 -PbundleAgents=1 -PbundleBigAgents=1 \
   -PbundleNodeAgents=1 -PbundleHermes=1 -PbundleProotDebs=1
@@ -131,7 +131,7 @@ cd mobile-code
 **Bundle Properties (`app/build.gradle`):**
 - `-PbundleWorkshop=1|0` — Ubuntu PRoot rootfs (`arm64` + `x86_64`)
 - `-PbundleAgents=1` / `-PbundleBigAgents=1` — CLI agents (`grok`, `kiro-cli`, etc.)
-- `-PbundleNodeAgents=1` — Node 22 + `openclaw`, `claude`, `codex`, `kilo`, `copilot` ([build_node_npm_bundle.py](scripts/build_node_npm_bundle.py))
+- `-PbundleNodeAgents=1` — Node 24 + `openclaw`, `claude`, `codex`, `kilo`, `copilot` ([build_node_npm_bundle.py](scripts/build_node_npm_bundle.py))
 - `-PbundleHermes=1` — Hermes Agent + `uv` + Python 3.14 + `aarch64` wheels ([build_hermes_bundle.py](scripts/build_hermes_bundle.py))
 - `-PbundleProotDebs=1` — Offline Termux `aarch64` `proot` / `proot-distro` `.deb` packages
 

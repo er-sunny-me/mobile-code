@@ -412,7 +412,7 @@ public class FreeAIProvidersPreference extends Preference {
                         } else if (installed) {
                             tv9RouterStatus.setText("Installed in Ubuntu PRoot — tap Start Router to launch on port " + port);
                         } else {
-                            tv9RouterStatus.setText("Not installed — tap Install 9Router (auto-sets Node 22 + sql.js mobile config)");
+                            tv9RouterStatus.setText("Not installed — tap Install 9Router (auto-sets Node 24 + sql.js mobile config)");
                         }
                     }
                     if (btn9RouterInstall != null) {

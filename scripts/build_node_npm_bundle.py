@@ -4,7 +4,7 @@ Builds a self-contained offline Linux arm64 Node.js + global npm CLI tools tarba
 (extractable directly into /usr/local inside Ubuntu proot) for MobileCode.
 
 Included packages:
-  - Node.js (v22.14.0 linux-arm64: node, npm, npx, corepack)
+  - Node.js (v24.23.0 linux-arm64: node, npm, npx, corepack)
   - openclaw@latest
   - @anthropic-ai/claude-code
   - @openai/codex
@@ -28,7 +28,7 @@ import tarfile
 import urllib.request
 from pathlib import Path
 
-NODE_VERSION = "v22.14.0"
+NODE_VERSION = "v24.23.0"
 NODE_TARBALL_NAME = f"node-{NODE_VERSION}-linux-arm64.tar.gz"
 NODE_TARBALL_URL = f"https://nodejs.org/dist/{NODE_VERSION}/{NODE_TARBALL_NAME}"
 

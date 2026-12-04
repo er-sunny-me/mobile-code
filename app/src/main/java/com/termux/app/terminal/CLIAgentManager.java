@@ -103,7 +103,7 @@ public class CLIAgentManager {
             "Claude Code",
             "Anthropic's agentic coding CLI. Writes, edits, and debugs code autonomously.",
             "claude",
-            "if ! command -v claude &> /dev/null; then if ! command -v npm &> /dev/null; then apt-get update && apt-get install -y nodejs npm || pkg install -y nodejs; fi; npm install -g @anthropic-ai/claude-code; fi",
+            CLIAgentManager.buildEnsureNodeLtsCommand() + "; if ! command -v claude &> /dev/null; then npm install -g @anthropic-ai/claude-code; fi",
             "claude",
             "claude -p \"{prompt}\" --dangerously-skip-permissions",
             "🟠"
@@ -123,7 +123,7 @@ public class CLIAgentManager {
             "Codex CLI",
             "OpenAI's lightweight coding agent for the terminal.",
             "codex",
-            "if ! command -v codex &> /dev/null; then if ! command -v npm &> /dev/null; then apt-get update && apt-get install -y nodejs npm || pkg install -y nodejs; fi; npm install -g @openai/codex; fi",
+            CLIAgentManager.buildEnsureNodeLtsCommand() + "; if ! command -v codex &> /dev/null; then npm install -g @openai/codex; fi",
             "codex",
             "codex exec \"{prompt}\" --dangerously-bypass-approvals-and-sandbox",
             "⚪"
@@ -143,7 +143,7 @@ public class CLIAgentManager {
             "Kilo CLI",
             "Multi-model vendor-neutral AI coding assistant.",
             "kilo",
-            "if ! command -v kilo &> /dev/null; then if ! command -v npm &> /dev/null; then apt-get update && apt-get install -y nodejs npm || pkg install -y nodejs; fi; npm install -g @kilocode/cli; fi",
+            CLIAgentManager.buildEnsureNodeLtsCommand() + "; if ! command -v kilo &> /dev/null; then npm install -g @kilocode/cli; fi",
             "export PATH=\"$HOME/.local/bin:$PATH\" && kilo",
             "export PATH=\"$HOME/.local/bin:$PATH\" && kilo run \"{prompt}\"",
             "🟣"
@@ -173,7 +173,7 @@ public class CLIAgentManager {
             "GitHub Copilot CLI",
             "GitHub's AI coding assistant for the terminal.",
             "copilot",
-            "if ! command -v copilot &> /dev/null; then echo 'Installing GitHub Copilot...'; if ! command -v npm &> /dev/null; then apt-get update && apt-get install -y curl ca-certificates && curl -fsSL https://deb.nodesource.com/setup_lts.x | bash - && apt-get install -y nodejs || pkg install -y nodejs; fi; npm install -g @github/copilot || { echo 'Installation failed. Press enter to exit.'; read; }; fi",
+            "echo 'Installing GitHub Copilot...'; " + CLIAgentManager.buildEnsureNodeLtsCommand() + "; if ! command -v copilot &> /dev/null; then npm install -g @github/copilot || { echo 'Installation failed. Press enter to exit.'; read; }; fi",
             "npx -y @github/copilot",
             "npx -y @github/copilot -p \"{prompt}\" --allow-all-tools",
             "🐙"
@@ -2954,6 +2954,31 @@ public class CLIAgentManager {
         return "";
     }
 
+    /** Default Node.js major release provisioned across PRoot workshops and bundles. */
+    public static final int DEFAULT_NODE_MAJOR = 24;
+
+    /**
+     * POSIX shell snippet ensuring Node.js &gt;= {@link #DEFAULT_NODE_MAJOR} (Node 24 LTS) and
+     * {@code npm} are available. Upgrades older distro packages (e.g. Ubuntu 24.04's Node 18/22)
+     * cleanly via NodeSource {@code setup_24.x}.
+     */
+    public static String buildEnsureNodeLtsCommand() {
+        return "_need_node=1; "
+                + "if command -v node >/dev/null 2>&1 && command -v npm >/dev/null 2>&1; then "
+                + "_nm=$(node -p 'parseInt(process.versions.node.split(\".\")[0],10)' 2>/dev/null || echo 0); "
+                + "[ \"$_nm\" -ge " + DEFAULT_NODE_MAJOR + " ] && _need_node=0; "
+                + "fi; "
+                + "if [ \"$_need_node\" = \"1\" ]; then "
+                + "if command -v apt-get >/dev/null 2>&1; then "
+                + "{ apt-get update -y || true; } && apt-get install -y curl ca-certificates "
+                + "&& curl -fsSL https://deb.nodesource.com/setup_" + DEFAULT_NODE_MAJOR + ".x | bash - "
+                + "&& apt-get install -y nodejs; "
+                + "elif command -v pacman >/dev/null 2>&1; then pacman -Sy --noconfirm nodejs npm; "
+                + "elif command -v apk >/dev/null 2>&1; then apk add --no-cache nodejs npm; "
+                + "else pkg install -y nodejs; fi; "
+                + "fi";
+    }
+
     /**
      * Prepare a user-supplied custom install command ({@code curl}, {@code npm},
      * {@code sudo npm}, {@code brew}, etc.) so it runs reliably inside the proot
@@ -2989,9 +3014,7 @@ public class CLIAgentManager {
                     .append("; fi; ");
         }
         if (cmd.matches("(?s).*\\b(npm|npx|pnpm)\\b.*")) {
-            prefix.append("if ! npm --version >/dev/null 2>&1; then ")
-                    .append(String.format(pkgHelper, "nodejs npm", "nodejs npm", "nodejs npm", "nodejs"))
-                    .append("; fi; ");
+            prefix.append(buildEnsureNodeLtsCommand()).append("; ");
         }
         if (cmd.matches("(?s).*\\bbrew\\b.*")) {
             prefix.append("if ! command -v brew >/dev/null 2>&1; then "
@@ -3127,7 +3150,7 @@ public class CLIAgentManager {
                 + "    export -f sudo 2>/dev/null || true\n"
                 + "  fi\n"
                 + "  case \"$raw\" in *curl*) command -v curl >/dev/null 2>&1 || { apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; } ;; esac\n"
-                + "  case \"$raw\" in *npm*|*npx*) command -v npm >/dev/null 2>&1 || { apt-get update && apt-get install -y nodejs npm || pkg install -y nodejs; } ;; esac\n"
+                + "  case \"$raw\" in *npm*|*npx*|*pnpm*) " + buildEnsureNodeLtsCommand() + " ;; esac\n"
                 + "  eval \"$raw\"\n"
                 + "  hash -r 2>/dev/null || true\n"
                 + "}\n\n"

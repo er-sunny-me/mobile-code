@@ -727,7 +727,8 @@ public class CLIAgentManagerTest {
     public void prepareCustomInstallCommandSupportsCurlNpmSudoNpmAndBrew() {
         String sudoNpm = CLIAgentManager.prepareCustomInstallCommand("sudo npm install -g @google/gemini-cli");
         assertTrue(sudoNpm.contains("sudo()"));
-        assertTrue(sudoNpm.contains("nodejs npm"));
+        assertTrue(sudoNpm.contains("setup_24.x"));
+        assertTrue(sudoNpm.contains("apt-get install -y nodejs"));
         assertTrue(sudoNpm.contains("sudo npm install -g @google/gemini-cli"));
 
         String curlInstall = CLIAgentManager.prepareCustomInstallCommand("curl -fsSL https://example.com/install.sh | bash");
@@ -807,7 +808,8 @@ public class CLIAgentManagerTest {
                 "git clone https://github.com/n8n-io/nod.git && pnpm install");
         assertTrue(nodPrep.contains("apt-get install -y git"));
         assertTrue(nodPrep.contains("pacman -Sy --noconfirm git"));
-        assertTrue(nodPrep.contains("apt-get install -y nodejs npm"));
+        assertTrue(nodPrep.contains("setup_24.x"));
+        assertTrue(nodPrep.contains("apt-get install -y nodejs"));
         assertTrue(java.util.Arrays.asList(CLIAgentManager.WORKSHOP_DISTRO_CHOICES).contains("archlinux"));
         assertTrue(CLIAgentManager.buildAgentCliScript().contains("select|enable|disable"));
         assertTrue(CLIAgentManager.buildAgentSetupContextSection().contains("xyzide-assist"));
