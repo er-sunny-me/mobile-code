@@ -19,6 +19,11 @@
             app:key="ai_settings_keys" />
     </PreferenceCategory>
 
+    <PreferenceCategory app:title="Dev Packages &amp; Tools">
+        <com.termux.app.preferences.DevPackagesPreference
+            app:key="dev_packages_tools" />
+    </PreferenceCategory>
+
     <PreferenceCategory app:title="Build, Browser &amp; Environment">
 
     <com.termux.app.preferences.AndroidBuildPreference
