@@ -146,3 +146,36 @@ Teen bugs X ne report kiye, teeno ki jad code me mili aur fix hui:
 - Unit tests: **60/60 PASS** (`:app:testDebugUnitTest`).
 - Full build: **BUILD SUCCESSFUL** — universal debug APK dobara bana
   (package `com.xyzide` hi hai; is baar workshop bundle sahit ~677MB).
+
+---
+
+# Round 3 — Node.js v24 LTS Default, Dev Packages & Tools, & Home Refresh (2026-12-04)
+
+Latest updates on top of `0.1.4` (for `0.1.5` draft release, `com.xyzide`, `versionCode 133`):
+
+## 1. Default Node.js Runtime Upgraded to v24 LTS (`Krypton`)
+- **Root cause:** Distro/legacy installers defaulted to Node 22 (`v22.23.5` / `setup_22.x`), causing modern CLI packages and apps requiring `node >= 24.21.0` to exit with `Unsupported engine`.
+- **Fix:**
+  - `CLIAgentManager`: set `DEFAULT_NODE_MAJOR = 24` and added `buildEnsureNodeLtsCommand()` (`node >= 24 && npm` check; installs `https://deb.nodesource.com/setup_24.x` on apt-get, or upgrades via `pacman` / `apk` / `pkg`), wired into built-in Node agents (`claude_code`, `codex`, `kilo`, `github_copilot`), `prepareCustomInstallCommand()`, and `buildAgentCliScript()`.
+  - `FreeAIProviderManager` & `FreeAIProvidersPreference`: updated 9Router installer check to `NODE_MAJ >= 24` with `setup_24.x` provisioning.
+  - `scripts/build_node_npm_bundle.py`: updated offline bundle target from `v22.x` to `NODE_VERSION = "v24.23.0"`.
+
+## 2. Settings: New **Dev Packages & Tools** (`UPCOMING`) Category
+- Added a dedicated `Dev Packages & Tools` section in `root_preferences.xml` via `DevPackagesPreference` + `preference_dev_packages.xml` showing **10** upcoming trending dev/AI tools (`UPCOMING` badge):
+  1. `REA (Reverse Engineer Anything)`
+  2. `Craft Anything`
+  3. `Context7 MCP`
+  4. `Repomix`
+  5. `GitHub Spec Kit`
+  6. `AST-Grep`
+  7. `Firecrawl MCP`
+  8. `RTK (Rust Token Killer)`
+  9. `Biome`
+  10. `uv + Ruff`
+
+## 3. Project Home (`README.md`) Redesign & Branding
+- Redesigned `README.md` with the Xyz.IDE branding header/logo, feature matrix (Agent Hub, Free AI Providers / 9Router, Dual-Machine Android + PRoot Linux, Node.js 24 LTS runtime), and essential build/setup instructions.
+
+## Verify (2026-12-04)
+- Unit tests (`:app:testDebugUnitTest -PbundleWorkshop=0 --offline`): **183/183 PASS** across 14 suites (`0` failures, `0` errors, `0` skipped).
+- Normal APK build (`:app:downloadWorkshopBundle :app:assembleDebug` with `-PbundleWorkshop=1`): **BUILD SUCCESSFUL** (`MobileCode-v0.1.3-debug_universal.apk` and `MobileCode-v0.1.3-debug_arm64-v8a.apk`).
