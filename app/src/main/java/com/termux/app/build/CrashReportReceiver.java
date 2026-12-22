@@ -27,6 +27,8 @@ public class CrashReportReceiver extends BroadcastReceiver {
 
     private static final String CHANNEL_ID = "xyzide_crash_reports";
     private static final int NOTIFICATION_ID = 44091;
+    private static final long MIN_REPORT_INTERVAL_MS = 3000L;
+    private static volatile long lastReportAtMs = 0L;
 
     public static final String PREF_PENDING_CRASH_PKG = "pending_crash_pkg";
     public static final String PREF_PENDING_CRASH_ERR = "pending_crash_err";
@@ -37,47 +39,71 @@ public class CrashReportReceiver extends BroadcastReceiver {
         if (context == null || intent == null) return;
         if (!DebugCrashReporterConfig.ACTION_REPORT_CRASH.equals(intent.getAction())) return;
 
-        String pkg = intent.getStringExtra("package_name");
-        String exc = intent.getStringExtra("exception_class");
-        String msg = intent.getStringExtra("error_message");
-        String trace = intent.getStringExtra("stacktrace");
-        String logcat = intent.getStringExtra("logcat");
-        String device = intent.getStringExtra("device");
-
         long now = System.currentTimeMillis();
-        String markdown = DebugCrashReporterConfig.formatCrashReportMarkdown(
-                pkg, exc, msg, trace, logcat, device, now);
+        if (now - lastReportAtMs < MIN_REPORT_INTERVAL_MS) return;
+        lastReportAtMs = now;
 
-        SharedPreferences prefs = context.getSharedPreferences("ZeroCodePrefs", Context.MODE_PRIVATE);
-        String wsPath = prefs.getString("workspace_path", TermuxConstants.TERMUX_HOME_DIR_PATH);
-        if (wsPath == null || wsPath.trim().isEmpty()) {
-            wsPath = TermuxConstants.TERMUX_HOME_DIR_PATH;
-        }
+        final Context appCtx = context.getApplicationContext();
+        final String pkg = sanitizePackage(intent.getStringExtra("package_name"));
+        final String exc = clampAndSanitize(intent.getStringExtra("exception_class"), 200);
+        final String msg = clampAndSanitize(intent.getStringExtra("error_message"), 2000);
+        final String trace = clampAndSanitize(intent.getStringExtra("stacktrace"), 16000);
+        final String logcat = clampAndSanitize(intent.getStringExtra("logcat"), 32000);
+        final String device = clampAndSanitize(intent.getStringExtra("device"), 200);
 
-        File targetDir = new File(wsPath);
-        if (!targetDir.isDirectory()) {
-            targetDir = context.getFilesDir();
-        }
-        File reportFile = new File(targetDir, DebugCrashReporterConfig.REPORT_FILE_NAME);
-        try (FileWriter fw = new FileWriter(reportFile)) {
-            fw.write(markdown);
-        } catch (Exception ignored) {
-            File fallback = new File(context.getFilesDir(), DebugCrashReporterConfig.REPORT_FILE_NAME);
-            try (FileWriter fw2 = new FileWriter(fallback)) {
-                fw2.write(markdown);
-            } catch (Exception ignored2) {
+        final PendingResult pending = goAsync();
+        new Thread(() -> {
+            try {
+                String markdown = DebugCrashReporterConfig.formatCrashReportMarkdown(
+                        pkg, exc, msg, trace, logcat, device, now);
+
+                SharedPreferences prefs = appCtx.getSharedPreferences("ZeroCodePrefs", Context.MODE_PRIVATE);
+                String wsPath = prefs.getString("workspace_path", TermuxConstants.TERMUX_HOME_DIR_PATH);
+                if (wsPath == null || wsPath.trim().isEmpty()) {
+                    wsPath = TermuxConstants.TERMUX_HOME_DIR_PATH;
+                }
+
+                File targetDir = new File(wsPath);
+                if (!targetDir.isDirectory()) {
+                    targetDir = appCtx.getFilesDir();
+                }
+                File reportFile = new File(targetDir, DebugCrashReporterConfig.REPORT_FILE_NAME);
+                try (FileWriter fw = new FileWriter(reportFile)) {
+                    fw.write(markdown);
+                } catch (Exception ignored) {
+                    File fallback = new File(appCtx.getFilesDir(), DebugCrashReporterConfig.REPORT_FILE_NAME);
+                    try (FileWriter fw2 = new FileWriter(fallback)) {
+                        fw2.write(markdown);
+                    } catch (Exception ignored2) {
+                    }
+                }
+
+                String shortErr = (exc != null && !exc.isEmpty() ? exc : "Crash")
+                        + (msg != null && !msg.isEmpty() ? ": " + msg : "");
+                prefs.edit()
+                        .putString(PREF_PENDING_CRASH_PKG, pkg)
+                        .putString(PREF_PENDING_CRASH_ERR, shortErr)
+                        .putString(PREF_PENDING_CRASH_WS, targetDir.getAbsolutePath())
+                        .apply();
+
+                showCrashNotification(appCtx, pkg, shortErr, targetDir.getAbsolutePath());
+            } finally {
+                try { pending.finish(); } catch (Throwable ignored) {}
             }
-        }
+        }, "crash-report-writer").start();
+    }
 
-        String shortErr = (exc != null ? exc : "Crash")
-                + (msg != null && !msg.isEmpty() ? ": " + msg : "");
-        prefs.edit()
-                .putString(PREF_PENDING_CRASH_PKG, pkg != null ? pkg : "unknown")
-                .putString(PREF_PENDING_CRASH_ERR, shortErr)
-                .putString(PREF_PENDING_CRASH_WS, targetDir.getAbsolutePath())
-                .apply();
+    private static String sanitizePackage(String raw) {
+        if (raw == null) return "unknown";
+        String s = raw.trim();
+        if (s.matches("[a-zA-Z0-9._-]{1,120}")) return s;
+        return "unknown";
+    }
 
-        showCrashNotification(context, pkg, shortErr, targetDir.getAbsolutePath());
+    private static String clampAndSanitize(String raw, int maxLen) {
+        if (raw == null) return "";
+        String s = raw.replace("```", "` ` `");
+        return s.length() > maxLen ? s.substring(0, maxLen) : s;
     }
 
     private void showCrashNotification(Context context, String pkg, String summary, String workspace) {

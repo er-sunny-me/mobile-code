@@ -235,6 +235,7 @@ public final class DebugCrashReporterConfig {
                 + "import android.os.Build;\n"
                 + "import android.os.Process;\n"
                 + "import org.json.JSONObject;\n"
+                + "import java.io.BufferedInputStream;\n"
                 + "import java.io.BufferedReader;\n"
                 + "import java.io.InputStreamReader;\n"
                 + "import java.io.OutputStream;\n"
@@ -281,23 +282,27 @@ public final class DebugCrashReporterConfig {
                 + "            try (ServerSocket server = new ServerSocket(" + LOCAL_CRASH_BRIDGE_PORT + ", 4, InetAddress.getByName(\"127.0.0.1\"))) {\n"
                 + "                while (!server.isClosed()) {\n"
                 + "                    try (Socket client = server.accept()) {\n"
-                + "                        BufferedReader br = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));\n"
+                + "                        client.setSoTimeout(5000);\n"
+                + "                        BufferedInputStream in = new BufferedInputStream(client.getInputStream());\n"
                 + "                        String line;\n"
                 + "                        int contentLength = 0;\n"
-                + "                        while ((line = br.readLine()) != null && !line.isEmpty()) {\n"
-                + "                            if (line.toLowerCase().startsWith(\"content-length:\")) {\n"
-                + "                                try { contentLength = Integer.parseInt(line.substring(15).trim()); } catch (Exception ignored) {}\n"
+                + "                        while ((line = readHttpLine(in)) != null && !line.isEmpty()) {\n"
+                + "                            if (line.toLowerCase(java.util.Locale.US).startsWith(\"content-length:\")) {\n"
+                + "                                try {\n"
+                + "                                    int parsed = Integer.parseInt(line.substring(15).trim());\n"
+                + "                                    contentLength = (parsed > 0) ? Math.min(parsed, 65536) : 0;\n"
+                + "                                } catch (Exception ignored) {}\n"
                 + "                            }\n"
                 + "                        }\n"
-                + "                        char[] buf = new char[Math.min(contentLength, 65536)];\n"
+                + "                        byte[] buf = new byte[contentLength];\n"
                 + "                        int read = 0;\n"
                 + "                        while (read < buf.length) {\n"
-                + "                            int n = br.read(buf, read, buf.length - read);\n"
+                + "                            int n = in.read(buf, read, buf.length - read);\n"
                 + "                            if (n <= 0) break;\n"
                 + "                            read += n;\n"
                 + "                        }\n"
                 + "                        if (read > 0) {\n"
-                + "                            JSONObject json = new JSONObject(new String(buf, 0, read));\n"
+                + "                            JSONObject json = new JSONObject(new String(buf, 0, read, StandardCharsets.UTF_8));\n"
                 + "                            String runtime = json.optString(\"runtime\", \"Runtime\");\n"
                 + "                            String exc = \"[\" + runtime + \"] \" + json.optString(\"exception_class\", \"Error\");\n"
                 + "                            String msg = json.optString(\"error_message\", \"\");\n"
@@ -341,20 +346,37 @@ public final class DebugCrashReporterConfig {
                 + "        intent.putExtra(\"device\", Build.MANUFACTURER + \" \" + Build.MODEL + \" (Android \" + Build.VERSION.RELEASE + \")\");\n"
                 + "        context.sendBroadcast(intent);\n"
                 + "    }\n\n"
+                + "    private static String readHttpLine(java.io.InputStream in) throws java.io.IOException {\n"
+                + "        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();\n"
+                + "        int b;\n"
+                + "        while ((b = in.read()) != -1) {\n"
+                + "            if (b == '\\n') break;\n"
+                + "            if (b != '\\r') out.write(b);\n"
+                + "            if (out.size() > 8192) break;\n"
+                + "        }\n"
+                + "        if (b == -1 && out.size() == 0) return null;\n"
+                + "        return new String(out.toByteArray(), StandardCharsets.US_ASCII);\n"
+                + "    }\n\n"
                 + "    private static String captureOwnPidLogcat(int maxLines) {\n"
                 + "        StringBuilder sb = new StringBuilder();\n"
+                + "        java.lang.Process proc = null;\n"
                 + "        try {\n"
                 + "            int pid = Process.myPid();\n"
-                + "            java.lang.Process proc = new ProcessBuilder(\"logcat\", \"-d\", \"-v\", \"time\", \"--pid=\" + pid).start();\n"
-                + "            BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()));\n"
-                + "            java.util.ArrayDeque<String> ring = new java.util.ArrayDeque<>();\n"
-                + "            String line;\n"
-                + "            while ((line = br.readLine()) != null) {\n"
-                + "                if (ring.size() >= maxLines) ring.removeFirst();\n"
-                + "                ring.addLast(line);\n"
+                + "            proc = new ProcessBuilder(\"logcat\", \"-d\", \"-v\", \"time\", \"--pid=\" + pid).start();\n"
+                + "            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream(), StandardCharsets.UTF_8))) {\n"
+                + "                java.util.ArrayDeque<String> ring = new java.util.ArrayDeque<>();\n"
+                + "                String line;\n"
+                + "                while ((line = br.readLine()) != null) {\n"
+                + "                    if (ring.size() >= maxLines) ring.removeFirst();\n"
+                + "                    ring.addLast(line);\n"
+                + "                }\n"
+                + "                for (String l : ring) sb.append(l).append('\\n');\n"
                 + "            }\n"
-                + "            for (String l : ring) sb.append(l).append('\\n');\n"
                 + "        } catch (Throwable ignored) {\n"
+                + "        } finally {\n"
+                + "            if (proc != null) {\n"
+                + "                try { proc.destroy(); } catch (Throwable ignored) {}\n"
+                + "            }\n"
                 + "        }\n"
                 + "        return sb.toString();\n"
                 + "    }\n\n"
@@ -408,11 +430,20 @@ public final class DebugCrashReporterConfig {
 
     private static String readText(File file) {
         if (file == null || !file.isFile()) return null;
-        try (FileInputStream in = new FileInputStream(file)) {
-            byte[] buf = new byte[64 * 1024];
-            int n = in.read(buf);
-            if (n <= 0) return null;
-            return new String(buf, 0, n, StandardCharsets.UTF_8);
+        final int maxBytes = 4 * 1024 * 1024;
+        if (file.length() > maxBytes) return null;
+        try (FileInputStream in = new FileInputStream(file);
+             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
+            byte[] buf = new byte[16 * 1024];
+            int n;
+            int total = 0;
+            while ((n = in.read(buf)) != -1) {
+                total += n;
+                if (total > maxBytes) return null;
+                out.write(buf, 0, n);
+            }
+            if (total == 0) return null;
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         } catch (Exception ignored) {
             return null;
         }

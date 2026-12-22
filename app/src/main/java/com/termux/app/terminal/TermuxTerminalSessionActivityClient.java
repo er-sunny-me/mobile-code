@@ -115,16 +115,15 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                         : null;
                 if (runningAgentId != null) {
                     if (openNewTab && commandToRun != null) {
+                        if (mActivity.getTermuxService() != null) {
+                            mActivity.getTermuxService().killAllSessionsForReplacement();
+                        }
                         addNewSession(false, (tabTitle != null && !tabTitle.isEmpty()) ? tabTitle : "Assistant");
                         final String cwdExec = cwdToCd;
                         final String fileExec = fileToRun;
                         final String cmdExec = commandToRun;
-                        authScanHandler.postDelayed(() -> {
-                            TerminalSession freshTab = mActivity.getCurrentSession();
-                            if (freshTab != null) {
-                                writeExecuteCommands(freshTab, cwdExec, fileExec, cmdExec);
-                            }
-                        }, 300);
+                        final TerminalSession freshTab = mActivity.getCurrentSession();
+                        writeWhenSessionReady(freshTab, () -> writeExecuteCommands(freshTab, cwdExec, fileExec, cmdExec));
                     } else {
                         CLIAgentManager.CLIAgent running = CLIAgentManager.findAgent(runningAgentId);
                         String targetOpenCodeSid = "opencode".equals(runningAgentId)
@@ -134,29 +133,19 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                         if ("opencode".equals(runningAgentId)
                                 && targetOpenCodeSid != null
                                 && !targetOpenCodeSid.equals(attachedOpenCodeSid)) {
-                            // The current terminal is either standalone or attached to a
-                            // different/empty OpenCode session; open a fresh linked tab
-                            // attached to the GUI's exact session so all GUI messages
-                            // show immediately in the CLI.
+                            if (mActivity.getTermuxService() != null) {
+                                mActivity.getTermuxService().killAllSessionsForReplacement();
+                            }
                             addNewSession(false, "OpenCode");
                             final String cwdExec = cwdToCd;
                             final String fileExec = fileToRun;
                             final String cmdExec = commandToRun;
-                            authScanHandler.postDelayed(() -> {
-                                TerminalSession linked = mActivity.getCurrentSession();
-                                if (linked != null) {
-                                    writeExecuteCommands(linked, cwdExec, fileExec, cmdExec);
-                                }
-                            }, 300);
-                            mActivity.showToast("🔗 Opened linked OpenCode session in new tab", false);
+                            final TerminalSession linked = mActivity.getCurrentSession();
+                            writeWhenSessionReady(linked, () -> writeExecuteCommands(linked, cwdExec, fileExec, cmdExec));
+                            mActivity.showToast("🔗 Opened linked OpenCode session", false);
                         } else if ("opencode".equals(runningAgentId)
                                 && OpenCodeLink.isServerUp()
                                 && CLIAgentManager.isStandaloneOpenCodeTuiInSession(session.getPid())) {
-                            // A standalone TUI can never join the shared
-                            // session — say so plainly, with the way out,
-                            // instead of the generic "already running" line
-                            // that leaves the user assuming GUI↔CLI sync
-                            // that isn't happening.
                             mActivity.showToast("⚡ This OpenCode window is a separate session — "
                                     + "it is NOT synced with the GUI chat. Close this TUI and reopen "
                                     + "the terminal to join the shared session.",
@@ -168,7 +157,10 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
                         }
                     }
                 } else {
-                    writeExecuteCommands(session, cwdToCd, fileToRun, commandToRun);
+                    final String cwdExec = cwdToCd;
+                    final String fileExec = fileToRun;
+                    final String cmdExec = commandToRun;
+                    writeWhenSessionReady(session, () -> writeExecuteCommands(session, cwdExec, fileExec, cmdExec));
                 }
             }
             intent.removeExtra("com.xyzide.execute.cwd"); // Consume it so it only runs once
@@ -177,6 +169,30 @@ public class TermuxTerminalSessionActivityClient extends TermuxTerminalSessionCl
             intent.removeExtra("com.xyzide.execute.new_tab");
             intent.removeExtra("com.xyzide.execute.tab_title");
         }
+    }
+
+    /**
+     * Wait until {@code session} has an active shell PID and emulator, then allow PRoot login
+     * bash to settle before running {@code action} (so writes are never dropped silently).
+     */
+    public void writeWhenSessionReady(@Nullable final TerminalSession session, @NonNull final Runnable action) {
+        if (session == null) return;
+        authScanHandler.post(new Runnable() {
+            int retries = 0;
+            @Override
+            public void run() {
+                if (mActivity.isFinishing()) return;
+                if (session.getPid() > 0 && session.getEmulator() != null) {
+                    authScanHandler.postDelayed(() -> {
+                        if (!mActivity.isFinishing() && session.getPid() > 0 && session.getEmulator() != null) {
+                            action.run();
+                        }
+                    }, 900);
+                } else if (retries++ < 35) {
+                    authScanHandler.postDelayed(this, 200);
+                }
+            }
+        });
     }
 
     private static void writeExecuteCommands(TerminalSession session, String cwdToCd,

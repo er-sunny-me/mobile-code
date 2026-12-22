@@ -213,15 +213,53 @@ public class AIChatManager {
         }
     }
 
+    /**
+     * Automatically launch the user's selected default enabled coding agent when a fresh
+     * terminal opens without an explicit file/command/assistant/install/crash-fix intent.
+     */
+    public boolean autoLaunchDefaultAgentIfNeeded(android.content.Intent intent, TerminalSession session) {
+        if (session == null || assistantMode) return false;
+        if (intent != null) {
+            String action = intent.getAction();
+            if ("com.xyzide.app.INSTALL_AGENT".equals(action)
+                    || com.termux.app.build.DebugCrashReporterConfig.ACTION_FIX_CRASH.equals(action)) {
+                return false;
+            }
+            if (intent.getBooleanExtra("com.xyzide.execute.is_assistant", false)) return false;
+            if (intent.getStringExtra("com.xyzide.execute.command") != null) return false;
+            if (intent.getStringExtra("com.xyzide.execute.file_to_run") != null) return false;
+        }
+        refreshAgentSpinner(false);
+        CLIAgentManager.CLIAgent agent = cliAgentManager.getSelectedAgent();
+        if (agent == null || !cliAgentManager.isAgentEnabled(agent.id)) return false;
+        if ("custom".equals(agent.id)) {
+            String customCmd = activity.getSharedPreferences("cli_agent_prefs", Context.MODE_PRIVATE)
+                    .getString("custom_agent_command", "");
+            if (customCmd == null || customCmd.trim().isEmpty()) return false;
+        }
+        String workspace = intent != null ? intent.getStringExtra("com.xyzide.execute.cwd") : null;
+        if (workspace == null || workspace.trim().isEmpty()) {
+            workspace = activity.getSharedPreferences("ZeroCodePrefs", Context.MODE_PRIVATE)
+                    .getString("workspace_path", TermuxConstants.TERMUX_HOME_DIR_PATH);
+        }
+        if (intent != null) {
+            intent.removeExtra("com.xyzide.execute.cwd");
+        }
+        final String launchCmd = cliAgentManager.buildLaunchCommand(agent, "", workspace);
+        activity.getTermuxTerminalSessionClient().writeWhenSessionReady(session, () -> {
+            String running = session.getPid() > 0
+                    ? CLIAgentManager.findRunningAgentIdForSessionPid(session.getPid()) : null;
+            if (running == null) {
+                session.write(launchCmd + "\r");
+            }
+        });
+        return true;
+    }
+
     private void runSelectedAgent() {
         int position = providerSpinner.getSelectedItemPosition();
         if (position < 0 || position >= enabledAgents.size()) {
             activity.showToast("Enable a coding agent first.", false);
-            return;
-        }
-        TerminalSession current = activity.getCurrentSession();
-        if (current == null || current.getEmulator() == null) {
-            activity.showToast("Terminal is starting. Tap Run again when ready.", false);
             return;
         }
         CLIAgentManager.CLIAgent agent = enabledAgents.get(position);
@@ -234,14 +272,16 @@ public class AIChatManager {
                 return;
             }
         }
-        // An explicit run gets its own shell: the current session might be editing
-        // a file or running a custom program that process detection cannot identify.
+        // Kill any previous background terminal/agent before opening the new agent cleanly.
+        activity.getTermuxService().killAllSessionsForReplacement();
         activity.getTermuxTerminalSessionClient().addNewSession(false, agent.name);
-        TerminalSession target = activity.getCurrentSession();
-        if (target == null || target == current) return;
+        final TerminalSession target = activity.getCurrentSession();
+        if (target == null) return;
         String workspace = activity.getSharedPreferences("ZeroCodePrefs", Context.MODE_PRIVATE)
                 .getString("workspace_path", TermuxConstants.TERMUX_HOME_DIR_PATH);
-        target.write(cliAgentManager.buildLaunchCommand(agent, "", workspace) + "\r");
+        final String launchCmd = cliAgentManager.buildLaunchCommand(agent, "", workspace);
+        activity.getTermuxTerminalSessionClient().writeWhenSessionReady(
+                target, () -> target.write(launchCmd + "\r"));
     }
 
     public void installAgent(String agentId) {
@@ -285,9 +325,9 @@ public class AIChatManager {
                         if (s != null && s != prev && s.getEmulator() != null) {
                             // Wait slightly longer on fresh PRoot login so bash prompt settles before writing.
                             handler.postDelayed(() -> s.write(
-                                    "clear && " + installCmd
-                                            + " && echo '' && echo '[Xyz.IDE] " + agent.name + " installed!'"
-                                            + " || echo '[Xyz.IDE] Install failed â€” check errors above.'\r\n"),
+                                    "clear && { " + installCmd
+                                            + "; } && echo '' && echo '[Xyz.IDE] " + agent.name.replace("'", "") + " installed!'"
+                                            + " || echo '[Xyz.IDE] Install failed — check errors above.'\r\n"),
                                     900);
                         } else if (retries < 25) {
                             retries++;
@@ -328,7 +368,7 @@ public class AIChatManager {
             } else {
                 android.widget.Toast.makeText(
                         activity,
-                        "Saved CRASH_REPORT.md â€” prompt copied to clipboard!",
+                        "Saved CRASH_REPORT.md — prompt copied to clipboard!",
                         android.widget.Toast.LENGTH_LONG).show();
             }
         }, 700);

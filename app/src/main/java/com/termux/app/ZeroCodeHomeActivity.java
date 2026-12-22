@@ -916,6 +916,10 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
 
         builder.setPositiveButton("Create", (dialog, which) -> {
             String name = input.getText().toString().trim();
+            if (!isSafeFileName(name)) {
+                Toast.makeText(this, "Invalid name (no /, \\, or ..)", Toast.LENGTH_SHORT).show();
+                return;
+            }
             if (!name.isEmpty()) {
                 File newFile = new File(currentWorkspaceDir, name);
                 try {
@@ -949,6 +953,10 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
 
         builder.setPositiveButton("Rename", (dialog, which) -> {
             String newName = input.getText().toString().trim();
+            if (!isSafeFileName(newName)) {
+                Toast.makeText(this, "Invalid name (no /, \\, or ..)", Toast.LENGTH_SHORT).show();
+                return;
+            }
             if (!newName.isEmpty() && !newName.equals(file.getName())) {
                 File renamedFile = new File(file.getParentFile(), newName);
                 if (file.renameTo(renamedFile)) {
@@ -960,6 +968,12 @@ public class ZeroCodeHomeActivity extends AppCompatActivity {
         });
         builder.setNegativeButton("Cancel", (dialog, which) -> dialog.cancel());
         builder.show();
+    }
+
+    private static boolean isSafeFileName(String name) {
+        if (name == null || name.isEmpty()) return false;
+        if (".".equals(name) || "..".equals(name)) return false;
+        return !name.contains("/") && !name.contains("\\") && !name.contains("\0");
     }
 
     private void deleteFileOrFolder(File file) {

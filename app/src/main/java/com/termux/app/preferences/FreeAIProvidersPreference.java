@@ -121,7 +121,7 @@ public class FreeAIProvidersPreference extends Preference {
                 }
                 manager.setActiveProviderId(preset.id);
                 bindPresetFields(preset);
-                manager.applyAndSyncAll();
+                new Thread(manager::applyAndSyncAll, "free-ai-sync").start();
                 refresh9RouterStatus();
             }
 
@@ -130,8 +130,20 @@ public class FreeAIProvidersPreference extends Preference {
             }
         });
 
-        if (swAgents != null) swAgents.setChecked(manager.isApplyToCodingAgents());
-        if (swAssistants != null) swAssistants.setChecked(manager.isApplyToAssistants());
+        if (swAgents != null) {
+            swAgents.setChecked(manager.isApplyToCodingAgents());
+            swAgents.setOnCheckedChangeListener((b, checked) -> {
+                manager.setApplyToCodingAgents(checked);
+                new Thread(manager::applyAndSyncAll, "free-ai-sync").start();
+            });
+        }
+        if (swAssistants != null) {
+            swAssistants.setChecked(manager.isApplyToAssistants());
+            swAssistants.setOnCheckedChangeListener((b, checked) -> {
+                manager.setApplyToAssistants(checked);
+                new Thread(manager::applyAndSyncAll, "free-ai-sync").start();
+            });
+        }
 
         if (btnSaveApply != null) {
             btnSaveApply.setOnClickListener(v -> {
@@ -164,11 +176,13 @@ public class FreeAIProvidersPreference extends Preference {
                 manager.setApplyToAssistants(true);
                 if (swAgents != null) swAgents.setChecked(true);
                 if (swAssistants != null) swAssistants.setChecked(true);
-                manager.applyAndSyncAll();
+                new Thread(manager::applyAndSyncAll, "free-ai-sync").start();
                 for (int i = 0; i < FreeAIProviderManager.PRESETS.size(); i++) {
                     if ("9router".equals(FreeAIProviderManager.PRESETS.get(i).id)) {
-                        suppressSelectionInit = true;
-                        spinner.setSelection(i);
+                        if (spinner.getSelectedItemPosition() != i) {
+                            suppressSelectionInit = true;
+                            spinner.setSelection(i);
+                        }
                         break;
                     }
                 }

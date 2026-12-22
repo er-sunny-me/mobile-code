@@ -16,6 +16,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.AlarmClock;
+import android.system.Os;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.content.ContextCompat;
@@ -40,6 +41,8 @@ import java.security.SecureRandom;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -92,9 +95,13 @@ public final class AssistantBridgeServer {
         }
     }
 
+    private static ExecutorService requestExecutor;
+
     public static synchronized void stop() {
         running = false;
         activePort = 0;
+        activeToken = "";
+        deleteBridgeInfoFiles();
         if (serverSocket != null) {
             try {
                 serverSocket.close();
@@ -102,6 +109,20 @@ public final class AssistantBridgeServer {
             }
             serverSocket = null;
         }
+        if (requestExecutor != null) {
+            try {
+                requestExecutor.shutdownNow();
+            } catch (Exception ignored) {
+            }
+            requestExecutor = null;
+        }
+    }
+
+    private static synchronized ExecutorService getExecutor() {
+        if (requestExecutor == null || requestExecutor.isShutdown()) {
+            requestExecutor = Executors.newFixedThreadPool(8);
+        }
+        return requestExecutor;
     }
 
     private static void acceptLoop(Context appCtx) {
@@ -110,7 +131,7 @@ public final class AssistantBridgeServer {
                 ServerSocket ss = serverSocket;
                 if (ss == null || ss.isClosed()) break;
                 final Socket client = ss.accept();
-                new Thread(() -> handleClient(appCtx, client), "assistant-bridge-req").start();
+                getExecutor().execute(() -> handleClient(appCtx, client));
             } catch (Exception e) {
                 if (!running) break;
             }
@@ -255,7 +276,7 @@ public final class AssistantBridgeServer {
             return;
         }
 
-        if ("/clipboard".equals(path)) {
+        if ("/clipboard".equals(pathOnly)) {
             if (!permMgr.isAllowedForBridge(AssistantPermissionManager.CapabilityScope.CLIPBOARD, cfg.confirmRiskyActions)) {
                 permMgr.recordAudit("clipboard", method + " /clipboard", "denied");
                 sendJson(out, 403, "{\"error\":\"clipboard_permission_denied\"}");
@@ -265,18 +286,21 @@ public final class AssistantBridgeServer {
                 String text = readClipboard(appCtx);
                 permMgr.recordAudit("clipboard", "Read clipboard", "allowed");
                 sendJson(out, 200, "{\"text\":" + OpenCodeLink.MiniJson.quote(text) + "}");
-            } else {
+            } else if ("POST".equals(method)) {
                 String text = json != null ? OpenCodeLink.MiniJson.str(json, "text") : "";
                 writeClipboard(appCtx, text == null ? "" : text);
                 permMgr.recordAudit("clipboard", "Write clipboard (" + (text == null ? 0 : text.length()) + " chars)", "allowed");
                 sendJson(out, 200, "{\"ok\":true}");
+            } else {
+                sendJson(out, 405, "{\"error\":\"method_not_allowed\"}");
             }
             return;
         }
 
-        if ("POST".equals(method) && "/open".equals(path)) {
+        if ("POST".equals(method) && "/open".equals(pathOnly)) {
             String url = json != null ? OpenCodeLink.MiniJson.str(json, "url") : "";
-            boolean isWeb = url != null && (url.startsWith("http://") || url.startsWith("https://"));
+            String lowerUrl = url != null ? url.toLowerCase(Locale.US) : "";
+            boolean isWeb = lowerUrl.startsWith("http://") || lowerUrl.startsWith("https://");
             AssistantPermissionManager.CapabilityScope scope = isWeb
                     ? AssistantPermissionManager.CapabilityScope.BROWSER
                     : AssistantPermissionManager.CapabilityScope.INTENTS;
@@ -295,7 +319,7 @@ public final class AssistantBridgeServer {
             return;
         }
 
-        if ("POST".equals(method) && "/alarm".equals(path)) {
+        if ("POST".equals(method) && "/alarm".equals(pathOnly)) {
             if (!permMgr.isAllowedForBridge(AssistantPermissionManager.CapabilityScope.NOTIFICATIONS, cfg.confirmRiskyActions)) {
                 permMgr.recordAudit("notifications", "POST /alarm", "denied");
                 sendJson(out, 403, "{\"error\":\"notifications_permission_denied\"}");
@@ -310,7 +334,7 @@ public final class AssistantBridgeServer {
             return;
         }
 
-        if ("/memory".equals(path)) {
+        if ("/memory".equals(pathOnly)) {
             if (!permMgr.isAllowedForBridge(AssistantPermissionManager.CapabilityScope.MEMORY, cfg.confirmRiskyActions)
                     || !cfg.memoryEnabled) {
                 permMgr.recordAudit("memory", method + " /memory", "denied");
@@ -319,7 +343,7 @@ public final class AssistantBridgeServer {
             }
             if ("GET".equals(method)) {
                 sendJson(out, 200, "{\"memory\":" + OpenCodeLink.MiniJson.quote(paMgr.readMemoryText()) + "}");
-            } else {
+            } else if ("POST".equals(method)) {
                 String note = json != null ? OpenCodeLink.MiniJson.str(json, "note") : "";
                 if (note != null && !note.trim().isEmpty()) {
                     String current = paMgr.readMemoryText();
@@ -327,6 +351,8 @@ public final class AssistantBridgeServer {
                     permMgr.recordAudit("memory", "Added note", "allowed");
                 }
                 sendJson(out, 200, "{\"ok\":true}");
+            } else {
+                sendJson(out, 405, "{\"error\":\"method_not_allowed\"}");
             }
             return;
         }
@@ -549,7 +575,17 @@ public final class AssistantBridgeServer {
 
     private static void sendJson(OutputStream out, int code, String json) throws Exception {
         byte[] payload = json.getBytes(StandardCharsets.UTF_8);
-        String reason = code == 200 ? "OK" : (code == 403 ? "Forbidden" : (code == 401 ? "Unauthorized" : "Error"));
+        String reason;
+        switch (code) {
+            case 200: reason = "OK"; break;
+            case 400: reason = "Bad Request"; break;
+            case 401: reason = "Unauthorized"; break;
+            case 403: reason = "Forbidden"; break;
+            case 404: reason = "Not Found"; break;
+            case 405: reason = "Method Not Allowed"; break;
+            case 503: reason = "Service Unavailable"; break;
+            default: reason = "Internal Server Error"; break;
+        }
         String headers = "HTTP/1.1 " + code + " " + reason + "\r\n"
                 + "Content-Type: application/json; charset=utf-8\r\n"
                 + "Content-Length: " + payload.length + "\r\n"
@@ -595,8 +631,8 @@ public final class AssistantBridgeServer {
                 permMgr.getMode(AssistantPermissionManager.CapabilityScope.ACCESSIBILITY);
         if (mode == AssistantPermissionManager.AccessMode.DENY) return false;
         if (mode == AssistantPermissionManager.AccessMode.ALLOW) return true;
-        // User explicitly enabled Android Accessibility Service in OS settings and didn't deny it here.
-        return AgentAccessibilityService.isConnected() || !confirmRisky;
+        // ASK mode requires explicit ALLOW when confirmRiskyActions is enabled.
+        return !confirmRisky && AgentAccessibilityService.isConnected();
     }
 
     private static String placePhoneCall(Context ctx, String rawNumber) {
@@ -716,6 +752,19 @@ public final class AssistantBridgeServer {
                 try (FileOutputStream fos = new FileOutputStream(f)) {
                     fos.write(bytes);
                 }
+                try {
+                    Os.chmod(f.getAbsolutePath(), 0600);
+                } catch (Throwable ignored) {
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private static void deleteBridgeInfoFiles() {
+        for (File f : CLIAgentManager.getCandidateXyzideFiles("assistant_bridge.json")) {
+            try {
+                if (f.isFile()) f.delete();
             } catch (Exception ignored) {
             }
         }

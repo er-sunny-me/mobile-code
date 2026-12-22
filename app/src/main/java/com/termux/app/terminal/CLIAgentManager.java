@@ -113,7 +113,7 @@ public class CLIAgentManager {
             "Antigravity CLI",
             "Google DeepMind's advanced agentic coding assistant.",
             "agy",
-            "if ! command -v agy &> /dev/null; then if ! curl --version >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; fi; curl -k -fsSL https://antigravity.google/cli/install.sh | bash; { [ -x \"$HOME/.local/bin/agy\" ] && ln -sf \"$HOME/.local/bin/agy\" /usr/local/bin/agy 2>/dev/null; } || true; grep -qF '$HOME/.local/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.bashrc; fi; export PATH=\"$HOME/.local/bin:" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.local/bin:/root/.local/bin:/usr/local/bin:$PATH\"; hash -r 2>/dev/null || true; command -v agy && agy --version || echo 'NOTE: installed but not on PATH yet — restart the terminal (exec $SHELL -l) or run: export PATH=\"$HOME/.local/bin:$PATH\"'",
+            "if ! command -v agy &> /dev/null; then if ! curl --version >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; fi; curl -fsSL https://antigravity.google/cli/install.sh | bash; { [ -x \"$HOME/.local/bin/agy\" ] && ln -sf \"$HOME/.local/bin/agy\" /usr/local/bin/agy 2>/dev/null; } || true; grep -qF '$HOME/.local/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.bashrc; fi; export PATH=\"$HOME/.local/bin:" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.local/bin:/root/.local/bin:/usr/local/bin:$PATH\"; hash -r 2>/dev/null || true; command -v agy && agy --version || echo 'NOTE: installed but not on PATH yet — restart the terminal (exec $SHELL -l) or run: export PATH=\"$HOME/.local/bin:$PATH\"'",
             "export PATH=\"$HOME/.local/bin:$PATH\" && agy",
             "export PATH=\"$HOME/.local/bin:$PATH\" && agy -p \"{prompt}\" --dangerously-skip-permissions",
             "🔵"
@@ -133,7 +133,7 @@ public class CLIAgentManager {
             "Kiro CLI",
             "Agentic terminal IDE for spec-driven workflows.",
             "kiro-cli",
-            "if ! command -v kiro-cli &> /dev/null; then if ! curl --version >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; fi; curl -k -fsSL https://cli.kiro.dev/install | bash; { [ -x \"$HOME/.local/bin/kiro-cli\" ] && ln -sf \"$HOME/.local/bin/kiro-cli\" /usr/local/bin/kiro-cli 2>/dev/null; } || true; grep -qF '$HOME/.local/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.bashrc; fi",
+            "if ! command -v kiro-cli &> /dev/null; then if ! curl --version >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; fi; curl -fsSL https://cli.kiro.dev/install | bash; { [ -x \"$HOME/.local/bin/kiro-cli\" ] && ln -sf \"$HOME/.local/bin/kiro-cli\" /usr/local/bin/kiro-cli 2>/dev/null; } || true; grep -qF '$HOME/.local/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.bashrc; fi",
             "export PATH=\"$HOME/.local/bin:$PATH\" && kiro-cli",
             "export PATH=\"$HOME/.local/bin:$PATH\" && kiro-cli chat \"{prompt}\" --trust-all-tools",
             "🟢"
@@ -153,9 +153,9 @@ public class CLIAgentManager {
             "OpenCode CLI",
             "Extensible Go-based AI coding TUI with plugins.",
             "opencode",
-            "if ! command -v opencode &> /dev/null && [ ! -x \"$HOME/.opencode/bin/opencode\" ]; then if ! curl --version >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; fi; curl -k -fsSL https://opencode.ai/install | bash; { [ -x \"$HOME/.opencode/bin/opencode\" ] && ln -sf \"$HOME/.opencode/bin/opencode\" /usr/local/bin/opencode 2>/dev/null; } || true; grep -qF '$HOME/.opencode/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.opencode/bin:$PATH\"' >> ~/.bashrc; fi; export PATH=\"$HOME/.opencode/bin:" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.opencode/bin:/root/.opencode/bin:/usr/local/bin:$PATH\"; hash -r 2>/dev/null || true; command -v opencode && opencode --version || { [ -x \"$HOME/.opencode/bin/opencode\" ] && \"$HOME/.opencode/bin/opencode\" --version || echo 'NOTE: installed but not on PATH yet — restart the terminal (exec $SHELL -l) or run: export PATH=\"$HOME/.opencode/bin:$PATH\"'; }",
+            "if ! command -v opencode &> /dev/null && [ ! -x \"$HOME/.opencode/bin/opencode\" ]; then if ! curl --version >/dev/null 2>&1; then apt-get update && apt-get install -y curl ca-certificates || pkg install -y curl; fi; curl -fsSL https://opencode.ai/install | bash; { [ -x \"$HOME/.opencode/bin/opencode\" ] && ln -sf \"$HOME/.opencode/bin/opencode\" /usr/local/bin/opencode 2>/dev/null; } || true; grep -qF '$HOME/.opencode/bin' ~/.bashrc 2>/dev/null || echo 'export PATH=\"$HOME/.opencode/bin:$PATH\"' >> ~/.bashrc; fi; export PATH=\"$HOME/.opencode/bin:" + TermuxConstants.TERMUX_HOME_DIR_PATH + "/.opencode/bin:/root/.opencode/bin:/usr/local/bin:$PATH\"; hash -r 2>/dev/null || true; command -v opencode && opencode --version || { [ -x \"$HOME/.opencode/bin/opencode\" ] && \"$HOME/.opencode/bin/opencode\" --version || echo 'NOTE: installed but not on PATH yet — restart the terminal (exec $SHELL -l) or run: export PATH=\"$HOME/.opencode/bin:$PATH\"'; }",
             "export PATH=\"$HOME/.opencode/bin:$PATH\" && opencode",
-            "export PATH=\"$HOME/.opencode/bin:$PATH\" && opencode run \"{prompt}\" --dangerously-skip-permissions",
+            "export PATH=\"$HOME/.opencode/bin:$PATH\" && opencode run \"{prompt}\"",
             "🟡"
         ),
         new CLIAgent(
@@ -1791,7 +1791,7 @@ public class CLIAgentManager {
     }
 
     /** All descendants of {@code rootPid} in a parent→children map (BFS, cycle-safe). */
-    static java.util.Set<Integer> collectDescendantPids(
+    public static java.util.Set<Integer> collectDescendantPids(
             int rootPid, java.util.Map<Integer, java.util.List<Integer>> childrenByParent) {
         java.util.Set<Integer> out = new java.util.LinkedHashSet<>();
         java.util.ArrayDeque<Integer> queue = new java.util.ArrayDeque<>();
@@ -2055,7 +2055,9 @@ public class CLIAgentManager {
             + " && export TERMUX_PKG_NO_MIRROR_SELECT=1 DEBIAN_FRONTEND=noninteractive XYZIDE_DUAL_MACHINE=1 XYZIDE_MACHINE_MOBILE='android' XYZIDE_MACHINE_LINUX='proot-linux'"
             + " && export BROWSER=xdg-open 2>/dev/null || true"
             + " && { [ -f \"" + cert + "\" ] && export SSL_CERT_FILE=\"" + cert + "\" && export NODE_EXTRA_CA_CERTS=\"" + cert + "\" || true; }"
-            + " && " + com.termux.app.ai.FreeAIProviderManager.buildActiveExportsFromDisk();
+            + (com.termux.app.ai.FreeAIProviderManager.buildActiveExportsFromDisk().isEmpty()
+                ? "; "
+                : " && " + com.termux.app.ai.FreeAIProviderManager.buildActiveExportsFromDisk());
     }
 
     /** {@code export} statements for the Anthropic-compatible endpoint, or "" when unset. */
@@ -2107,7 +2109,7 @@ public class CLIAgentManager {
 
         String cmd = agent.runCommandTemplate
                 .replace("{prompt}", escapeForDoubleQuotes(prompt))
-                .replace("{workspace}", workspace);
+                .replace("{workspace}", escapeForDoubleQuotes(workspace));
 
         cmd = shellPrelude() + cmd;
 
@@ -2194,7 +2196,7 @@ public class CLIAgentManager {
 
         String cmd = template
                 .replace("{prompt}", escapeForDoubleQuotes(prompt))
-                .replace("{workspace}", workspace);
+                .replace("{workspace}", escapeForDoubleQuotes(workspace));
 
         String selectedModel = getAgentModel(agent.id);
         String selectedThinking = getAgentThinkingLevel(agent.id);
@@ -2208,7 +2210,7 @@ public class CLIAgentManager {
         // Apply Model and Thinking parameters based on agent capabilities
         if (agent.id.equals("antigravity")) {
             if (selectedModel != null && !selectedModel.isEmpty() && !selectedModel.equals("default")) {
-                cmd = cmd + " --model " + escapeForDoubleQuotes(selectedModel);
+                cmd = cmd + " --model " + singleQuote(selectedModel);
             }
             String effort = antigravityEffortFlag(thinkingTokens);
             if (effort != null) {
@@ -2216,7 +2218,7 @@ public class CLIAgentManager {
             }
         } else if (agent.id.equals("codex")) {
             if (selectedModel != null && !selectedModel.isEmpty() && !selectedModel.equals("default")) {
-                cmd = cmd + " --model " + escapeForDoubleQuotes(selectedModel);
+                cmd = cmd + " --model " + singleQuote(selectedModel);
             }
             // "Off" must mean off: no effort flag at all (the CLI then uses
             // its own default). It used to append --reasoning-effort low, and
@@ -2228,7 +2230,7 @@ public class CLIAgentManager {
         } else if (agent.id.equals("opencode") || agent.id.equals("grok")
                 || agent.id.equals("kiro") || agent.id.equals("kilo") || agent.id.equals("github_copilot")) {
             if (selectedModel != null && !selectedModel.isEmpty() && !selectedModel.equals("default")) {
-                cmd = cmd + " --model " + escapeForDoubleQuotes(selectedModel);
+                cmd = cmd + " --model " + singleQuote(selectedModel);
             }
             if (agent.id.equals("opencode")) {
                 // One-shot fallback for the linked thinking level: `opencode
@@ -2240,7 +2242,7 @@ public class CLIAgentManager {
                         ? selectedModel : getCachedRealModel(agent.id);
                 String variant = resolveThinkingVariant(agent.id, variantModel, selectedThinking);
                 if (variant != null) {
-                    cmd = cmd + " --variant " + variant;
+                    cmd = cmd + " --variant " + singleQuote(variant);
                 }
             }
         }
@@ -2291,7 +2293,8 @@ public class CLIAgentManager {
                 }
             } else if (agent.id.equals("grok")) {
                 if (!cmd.contains(" -c ")) {
-                    String continueCmd = cmd.replaceFirst("\\bgrok\\b", "grok -c");
+                    // Match `grok -p` / `grok ` after shell start or && — never `.grok/bin` in PATH!
+                    String continueCmd = cmd.replaceFirst("(?<!\\.)\\bgrok(?=\\s+-p|\\s+|$)", "grok -c");
                     cmd = "{ " + continueCmd + " || " + cmd + "; }";
                 }
             }
@@ -2327,10 +2330,12 @@ public class CLIAgentManager {
         switch (agentId) {
             case "claude_code":
             case "antigravity":
-            case "opencode":
                 if (!cmd.contains("skip-permissions") && !cmd.contains("permission-mode")) {
                     return cmd + " --dangerously-skip-permissions";
                 }
+                return cmd;
+            case "opencode":
+                // OpenCode does not accept Claude's --dangerously-skip-permissions flag.
                 return cmd;
             case "codex":
                 if (!cmd.contains("bypass-approvals") && !cmd.contains("ask-for-approval")) {
@@ -2769,6 +2774,14 @@ public class CLIAgentManager {
                 ? existingId.trim()
                 : generateCustomAgentId(cleanName, existing);
 
+        String preservedGuiTemplate = "";
+        for (CLIAgent a : existing) {
+            if (a.id.equals(id) && a.guiPromptTemplate != null) {
+                preservedGuiTemplate = a.guiPromptTemplate;
+                break;
+            }
+        }
+
         CLIAgent updated = new CLIAgent(
                 id,
                 cleanName,
@@ -2776,7 +2789,7 @@ public class CLIAgentManager {
                 cleanBinary,
                 cleanInstall,
                 cleanStart,
-                "",
+                preservedGuiTemplate,
                 cleanIcon,
                 true
         );
@@ -3297,7 +3310,7 @@ public class CLIAgentManager {
                 + "      python3 - \"$REGISTRY\" \"$STATE_FILE\" \"$cmd\" \"$target\" <<'PY'\n"
                 + "import json, sys\n"
                 + "reg_path, state_path, action, raw_target = sys.argv[1:5]\n"
-                + "builtins = {'claude':'claude_code','claude code':'claude_code','opencode':'opencode','codex':'codex','antigravity':'agy','agy':'agy','copilot':'copilot','kiro':'kiro','grok':'grok'}\n"
+                + "builtins = {'claude':'claude_code','claude code':'claude_code','opencode':'opencode','codex':'codex','antigravity':'antigravity','agy':'antigravity','copilot':'github_copilot','github copilot':'github_copilot','github_copilot':'github_copilot','kiro':'kiro','kiro-cli':'kiro','kilo':'kilo','grok':'grok'}\n"
                 + "aid = builtins.get(raw_target.strip().lower(), raw_target.strip())\n"
                 + "try:\n"
                 + "    for a in json.load(open(reg_path, 'r', encoding='utf-8')):\n"

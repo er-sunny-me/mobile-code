@@ -352,12 +352,19 @@ public class AndroidBuildManager {
 
                 if (new File(workspace, ".git").isDirectory()) {
                     postLog(listener, "Pushing latest workspace changes to GitHub...");
-                    runNativeTermuxCommand(workspace,
-                            "git add -A && { git diff --cached --quiet || git commit -m 'Xyz.IDE Cloud Build'; } && git push origin '" + branch + "' || true",
+                    String qBranch = com.termux.app.terminal.CLIAgentManager.singleQuote(branch);
+                    int pushRc = runNativeTermuxCommand(workspace,
+                            "git add -A && { git diff --cached --quiet || git commit -m 'Xyz.IDE Cloud Build'; } && git push origin " + qBranch,
                             listener);
+                    if (pushRc != 0) {
+                        throw new Exception("Git push failed (exit " + pushRc + "). Fix push/auth before Cloud Build.");
+                    }
                 }
 
-                String dispatchUrl = "https://api.github.com/repos/" + repo + "/actions/workflows/" + workflow + "/dispatches";
+                long dispatchStartMs = System.currentTimeMillis() - 5000L;
+                String safeRepo = repo.trim();
+                String safeWorkflow = java.net.URLEncoder.encode(workflow.trim(), "UTF-8");
+                String dispatchUrl = "https://api.github.com/repos/" + safeRepo + "/actions/workflows/" + safeWorkflow + "/dispatches";
                 JSONObject payload = new JSONObject();
                 payload.put("ref", branch);
 
@@ -380,7 +387,8 @@ public class AndroidBuildManager {
                 long deadline = System.currentTimeMillis() + 15 * 60 * 1000L;
                 while (!cancelled && System.currentTimeMillis() < deadline) {
                     Thread.sleep(6000);
-                    String runsUrl = "https://api.github.com/repos/" + repo + "/actions/workflows/" + workflow + "/runs?per_page=5";
+                    String runsUrl = "https://api.github.com/repos/" + safeRepo + "/actions/workflows/" + safeWorkflow
+                            + "/runs?branch=" + java.net.URLEncoder.encode(branch, "UTF-8") + "&per_page=10";
                     Request runsReq = new Request.Builder()
                             .url(runsUrl)
                             .header("Authorization", "Bearer " + token)
@@ -391,10 +399,24 @@ public class AndroidBuildManager {
                         JSONObject root = new JSONObject(resp.body().string());
                         JSONArray runs = root.optJSONArray("workflow_runs");
                         if (runs == null || runs.length() == 0) continue;
-                        JSONObject latest = runs.getJSONObject(0);
-                        runId = latest.optLong("id", -1);
-                        String status = latest.optString("status", "");
-                        conclusion = latest.optString("conclusion", "");
+                        JSONObject matched = null;
+                        for (int i = 0; i < runs.length(); i++) {
+                            JSONObject cand = runs.getJSONObject(i);
+                            String created = cand.optString("created_at", "");
+                            if (runId > 0) {
+                                if (cand.optLong("id", -1) == runId) { matched = cand; break; }
+                            } else if (parseIsoUtcMillis(created) >= dispatchStartMs) {
+                                matched = cand;
+                                runId = cand.optLong("id", -1);
+                                break;
+                            }
+                        }
+                        if (matched == null) {
+                            postLog(listener, "Waiting for newly dispatched run to appear...");
+                            continue;
+                        }
+                        String status = matched.optString("status", "");
+                        conclusion = matched.optString("conclusion", "");
                         postLog(listener, "Cloud run #" + runId + ": " + status + (conclusion.isEmpty() ? "" : " (" + conclusion + ")"));
                         if ("completed".equals(status)) break;
                     }
@@ -406,7 +428,7 @@ public class AndroidBuildManager {
                 }
 
                 // Fetch artifacts
-                String artifactsUrl = "https://api.github.com/repos/" + repo + "/actions/runs/" + runId + "/artifacts";
+                String artifactsUrl = "https://api.github.com/repos/" + safeRepo + "/actions/runs/" + runId + "/artifacts";
                 Request artReq = new Request.Builder()
                         .url(artifactsUrl)
                         .header("Authorization", "Bearer " + token)
@@ -497,7 +519,21 @@ public class AndroidBuildManager {
                          FileOutputStream out = new FileOutputStream(outApk)) {
                         byte[] buf = new byte[8192];
                         int n;
-                        while ((n = in.read(buf)) != -1) out.write(buf, 0, n);
+                        long total = 0;
+                        byte[] magic = new byte[4];
+                        while ((n = in.read(buf)) != -1) {
+                            if (total < 4) {
+                                for (int i = 0; i < n && total + i < 4; i++) {
+                                    magic[(int) (total + i)] = buf[i];
+                                }
+                            }
+                            out.write(buf, 0, n);
+                            total += n;
+                        }
+                        if (total < 4 || magic[0] != 0x50 || magic[1] != 0x4B || magic[2] != 0x03 || magic[3] != 0x04) {
+                            outApk.delete();
+                            throw new Exception("Remote builder response is not a valid APK/ZIP file.");
+                        }
                     }
                 }
                 postLog(listener, "Cloud APK received: " + outApk.getAbsolutePath());
@@ -537,6 +573,18 @@ public class AndroidBuildManager {
     // ------------------------------------------------------------------
     // Helpers
     // ------------------------------------------------------------------
+
+    private static long parseIsoUtcMillis(String iso) {
+        if (iso == null || iso.isEmpty()) return 0L;
+        try {
+            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US);
+            sdf.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+            java.util.Date d = sdf.parse(iso.trim());
+            return d != null ? d.getTime() : 0L;
+        } catch (Exception ignored) {
+            return 0L;
+        }
+    }
 
     private int runNativeTermuxCommand(File cwd, String command, BuildListener listener) {
         String bash = TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH + "/bash";

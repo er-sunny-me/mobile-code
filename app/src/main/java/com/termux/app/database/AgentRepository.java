@@ -127,21 +127,24 @@ public class AgentRepository {
 
     public AgentMemory getMemoryByKeyAndProject(int agentId, String key, String projectId) {
         if (key == null) return null;
-        QueryBuilder<AgentMemory> qb = memoryBox.query(
-                AgentMemory_.agentId.equal(agentId)
-                        .and(AgentMemory_.key.equal(key, QueryBuilder.StringOrder.CASE_SENSITIVE))
-        );
+        QueryBuilder<AgentMemory> qb;
         if (projectId != null) {
             qb = memoryBox.query(
                     AgentMemory_.agentId.equal(agentId)
                             .and(AgentMemory_.key.equal(key, QueryBuilder.StringOrder.CASE_SENSITIVE))
                             .and(AgentMemory_.projectId.equal(projectId, QueryBuilder.StringOrder.CASE_SENSITIVE))
             );
+        } else {
+            qb = memoryBox.query(
+                    AgentMemory_.agentId.equal(agentId)
+                            .and(AgentMemory_.key.equal(key, QueryBuilder.StringOrder.CASE_SENSITIVE))
+                            .and(AgentMemory_.projectId.isNull())
+            );
         }
-        Query<AgentMemory> query = qb.build();
-        List<AgentMemory> results = query.find();
-        query.close();
-        return results.isEmpty() ? null : results.get(0);
+        try (Query<AgentMemory> query = qb.build()) {
+            List<AgentMemory> results = query.find();
+            return results.isEmpty() ? null : results.get(0);
+        }
     }
 
     public void upsertMemory(int agentId, String key, String value, String memoryType, String projectId) {

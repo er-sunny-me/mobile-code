@@ -116,7 +116,8 @@ public class DatabaseViewerActivity extends AppCompatActivity {
         tableData.removeAllViews();
         Cursor cursor = null;
         try {
-            cursor = database.rawQuery("SELECT * FROM " + tableName + " LIMIT 100", null);
+            String safeTable = "\"" + tableName.replace("\"", "\"\"") + "\"";
+            cursor = database.rawQuery("SELECT * FROM " + safeTable + " LIMIT 100", null);
             
             // Header
             TableRow headerRow = new TableRow(this);

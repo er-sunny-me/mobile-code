@@ -224,8 +224,90 @@ public final class TermuxService extends Service implements AppShell.AppShellCli
     private void actionStopService() {
         mWantsToStop = true;
         actionReleaseWakeLock(false);
+        com.termux.app.terminal.OpenCodeLink.stopServer();
         killAllTermuxExecutionCommands();
         requestStopService();
+    }
+
+    /**
+     * Kill all active terminal sessions & tasks and stop the service when the user closes
+     * the terminal UI, so no background terminal/agent remains running.
+     */
+    public synchronized void stopAndKillAllSessions() {
+        actionStopService();
+    }
+
+    /**
+     * Kill all previously running terminal sessions (and their child processes) when opening
+     * a replacement terminal/agent, keeping {@link TermuxService} alive for the new session.
+     */
+    public synchronized void killAllSessionsForReplacement() {
+        Logger.logDebug(LOG_TAG, "Killing " + mShellManager.mTermuxSessions.size() + " old TermuxSessions for replacement");
+        List<TermuxSession> sessions = new ArrayList<>(mShellManager.mTermuxSessions);
+        mShellManager.mTermuxSessions.clear();
+        for (TermuxSession session : sessions) {
+            try {
+                TerminalSession ts = session.getTerminalSession();
+                if (ts != null && ts.getPid() > 0) {
+                    killProcessTree(ts.getPid());
+                }
+            } catch (Exception ignored) {
+            }
+            try {
+                session.killIfExecuting(this, false);
+            } catch (Exception ignored) {
+            }
+        }
+        try {
+            com.termux.app.terminal.OpenCodeLink.stopServer();
+        } catch (Exception ignored) {
+        }
+        if (mTermuxTerminalSessionActivityClient != null) {
+            mTermuxTerminalSessionActivityClient.termuxSessionListNotifyUpdated();
+        }
+    }
+
+    private static void killProcessTree(int rootPid) {
+        try {
+            java.util.Map<Integer, java.util.List<Integer>> childrenMap = new java.util.HashMap<>();
+            java.io.File proc = new java.io.File("/proc");
+            java.io.File[] entries = proc.listFiles();
+            if (entries != null) {
+                for (java.io.File entry : entries) {
+                    String name = entry.getName();
+                    if (!name.matches("\\d+")) continue;
+                    int pid = Integer.parseInt(name);
+                    java.io.File stat = new java.io.File(entry, "stat");
+                    if (!stat.isFile()) continue;
+                    try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(stat))) {
+                        String line = br.readLine();
+                        if (line == null) continue;
+                        int rp = line.lastIndexOf(')');
+                        if (rp < 0 || rp + 2 >= line.length()) continue;
+                        String[] rest = line.substring(rp + 2).trim().split("\\s+");
+                        if (rest.length >= 2) {
+                            int ppid = Integer.parseInt(rest[1]);
+                            java.util.List<Integer> list = childrenMap.get(ppid);
+                            if (list == null) {
+                                list = new ArrayList<>();
+                                childrenMap.put(ppid, list);
+                            }
+                            list.add(pid);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            java.util.Set<Integer> descendants =
+                    com.termux.app.terminal.CLIAgentManager.collectDescendantPids(rootPid, childrenMap);
+            for (Integer childPid : descendants) {
+                try {
+                    android.os.Process.killProcess(childPid);
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     /** Kill all TermuxSessions and TermuxTasks by sending SIGKILL to their processes.

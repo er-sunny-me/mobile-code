@@ -179,9 +179,8 @@ public class AIKeysPreference extends Preference {
                 }
                 row.addView(infoCol);
 
-                // Middle action pill: Ready badge or Install button
+                // Middle action pill: Ready badge or Install button (probe off main thread to avoid ANR)
                 if (agent.installCommand != null && !agent.installCommand.isEmpty()) {
-                    boolean installed = agentManager.isAgentInstalled(agent);
                     TextView pill = new TextView(ctx);
                     pill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
                     pill.setTypeface(null, Typeface.BOLD);
@@ -192,26 +191,39 @@ public class AIKeysPreference extends Preference {
                     );
                     pillParams.setMarginEnd(dp(ctx, 10));
                     pill.setLayoutParams(pillParams);
-
-                    if (installed) {
-                        pill.setText("✓ Ready");
-                        pill.setTextColor(0xFF4ADE80);
-                        pill.setBackgroundResource(R.drawable.bg_badge_installed);
-                    } else {
-                        pill.setText("Install");
-                        pill.setTextColor(Color.WHITE);
-                        pill.setBackgroundResource(R.drawable.bg_btn_install_pill);
-                        pill.setClickable(true);
-                        pill.setFocusable(true);
-                        pill.setOnClickListener(v -> {
-                            android.content.Intent intent = new android.content.Intent(ctx, com.termux.app.TermuxActivity.class);
-                            intent.setAction("com.xyzide.app.INSTALL_AGENT");
-                            intent.putExtra("agent_id", agent.id);
-                            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                            ctx.startActivity(intent);
-                        });
-                    }
+                    pill.setText("…");
+                    pill.setTextColor(0xFF9CA3AF);
+                    pill.setBackgroundResource(R.drawable.bg_badge_installed);
                     row.addView(pill);
+
+                    final CLIAgentManager.CLIAgent agentRef = agent;
+                    final TextView pillRef = pill;
+                    new Thread(() -> {
+                        boolean installed = agentManager.isAgentInstalled(agentRef);
+                        pillRef.post(() -> {
+                            if (installed) {
+                                pillRef.setText("✓ Ready");
+                                pillRef.setTextColor(0xFF4ADE80);
+                                pillRef.setBackgroundResource(R.drawable.bg_badge_installed);
+                                pillRef.setClickable(false);
+                                pillRef.setFocusable(false);
+                                pillRef.setOnClickListener(null);
+                            } else {
+                                pillRef.setText("Install");
+                                pillRef.setTextColor(Color.WHITE);
+                                pillRef.setBackgroundResource(R.drawable.bg_btn_install_pill);
+                                pillRef.setClickable(true);
+                                pillRef.setFocusable(true);
+                                pillRef.setOnClickListener(v -> {
+                                    android.content.Intent intent = new android.content.Intent(ctx, com.termux.app.TermuxActivity.class);
+                                    intent.setAction("com.xyzide.app.INSTALL_AGENT");
+                                    intent.putExtra("agent_id", agentRef.id);
+                                    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                                    ctx.startActivity(intent);
+                                });
+                            }
+                        });
+                    }, "ai-keys-probe-" + agent.id).start();
                 }
 
                 SwitchCompat switchView = new SwitchCompat(ctx);
@@ -253,49 +265,34 @@ public class AIKeysPreference extends Preference {
         customContainer.setVisibility(hasAnyEnabled && currentId.equals("custom") ? View.VISIBLE : View.GONE);
         anthropicContainer.setVisibility(hasAnyEnabled && currentId.equals("claude_code") ? View.VISIBLE : View.GONE);
 
-        etCustomCommand.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(Editable s) {
-                agentManager.setCustomCommand(s.toString());
-            }
-        });
+        replaceTextWatcher(etCustomCommand, agentManager::setCustomCommand);
+        replaceTextWatcher(etAnthropicToken, agentManager::setAnthropicAuthToken);
+        replaceTextWatcher(etAnthropicBaseUrl, agentManager::setAnthropicBaseUrl);
+        replaceTextWatcher(etAnthropicModel, agentManager::setAnthropicModel);
+    }
 
-        etAnthropicToken.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(Editable s) {
-                agentManager.setAnthropicAuthToken(s.toString());
-            }
-        });
+    private interface TextConsumer {
+        void accept(String value);
+    }
 
-        etAnthropicBaseUrl.addTextChangedListener(new TextWatcher() {
+    private static void replaceTextWatcher(EditText field, TextConsumer consumer) {
+        if (field == null) return;
+        Object old = field.getTag();
+        if (old instanceof TextWatcher) {
+            field.removeTextChangedListener((TextWatcher) old);
+        }
+        TextWatcher watcher = new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override
             public void afterTextChanged(Editable s) {
-                agentManager.setAnthropicBaseUrl(s.toString());
+                consumer.accept(s == null ? "" : s.toString());
             }
-        });
-
-        etAnthropicModel.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {}
-            @Override
-            public void afterTextChanged(Editable s) {
-                agentManager.setAnthropicModel(s.toString());
-            }
-        });
+        };
+        field.addTextChangedListener(watcher);
+        field.setTag(watcher);
     }
 
     private static int dp(Context ctx, int dp) {

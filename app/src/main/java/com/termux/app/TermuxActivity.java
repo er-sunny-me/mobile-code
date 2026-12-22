@@ -303,10 +303,13 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
             });
         }
 
-        // VS Code Terminal Panel: New Tab Button
+        // VS Code Terminal Panel: New Tab Button (replaces old background terminal cleanly)
         View btnNewSession = findViewById(R.id.btn_new_session_terminal);
         if (btnNewSession != null) {
             btnNewSession.setOnClickListener(v -> {
+                if (mTermuxService != null) {
+                    mTermuxService.killAllSessionsForReplacement();
+                }
                 if (mTermuxTerminalSessionActivityClient != null) {
                     mTermuxTerminalSessionActivityClient.addNewSession(false, null);
                 }
@@ -551,8 +554,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
         if (mIsInvalidState) return;
 
         if (mTermuxService != null) {
+            boolean shouldStopAll = isFinishing() && !isChangingConfigurations();
             // Do not leave service and session clients with references to activity.
             mTermuxService.unsetTermuxTerminalSessionClient();
+            if (shouldStopAll) {
+                mTermuxService.stopAndKillAllSessions();
+            }
             mTermuxService = null;
         }
 
@@ -602,7 +609,12 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                             launchFailsafe = intent.getExtras().getBoolean(TERMUX_ACTIVITY.EXTRA_FAILSAFE_SESSION, false);
                         }
                         mTermuxTerminalSessionActivityClient.addNewSession(launchFailsafe, null);
-                        mTermuxTerminalSessionActivityClient.handleExecuteIntent(intent);
+                        boolean autoLaunched = !launchFailsafe
+                                && mAiChatManager != null
+                                && mAiChatManager.autoLaunchDefaultAgentIfNeeded(intent, getCurrentSession());
+                        if (!autoLaunched) {
+                            mTermuxTerminalSessionActivityClient.handleExecuteIntent(intent);
+                        }
                     } catch (WindowManager.BadTokenException e) {
                         // Activity finished - ignore.
                     }
@@ -612,14 +624,27 @@ public final class TermuxActivity extends AppCompatActivity implements ServiceCo
                 finishActivityIfNotFinishing();
             }
         } else {
-            // If termux was started from launcher "New session" shortcut and activity is recreated,
-            // then the original intent will be re-delivered, resulting in a new session being re-added
-            // each time.
-            if (!mIsActivityRecreated && intent != null && Intent.ACTION_RUN.equals(intent.getAction())) {
-                // Android 7.1 app shortcut from res/xml/shortcuts.xml.
+            boolean hasExplicitExec = intent != null
+                    && (intent.getStringExtra("com.xyzide.execute.command") != null
+                    || intent.getStringExtra("com.xyzide.execute.file_to_run") != null
+                    || intent.getBooleanExtra("com.xyzide.execute.new_tab", false)
+                    || Intent.ACTION_RUN.equals(intent.getAction()));
+            if (!mIsActivityRecreated && hasExplicitExec) {
                 boolean isFailSafe = intent.getBooleanExtra(TERMUX_ACTIVITY.EXTRA_FAILSAFE_SESSION, false);
-                mTermuxTerminalSessionActivityClient.addNewSession(isFailSafe, null);
+                mTermuxService.killAllSessionsForReplacement();
+                mTermuxTerminalSessionActivityClient.addNewSession(isFailSafe,
+                        intent.getStringExtra("com.xyzide.execute.tab_title"));
                 mTermuxTerminalSessionActivityClient.handleExecuteIntent(intent);
+            } else if (!mIsActivityRecreated) {
+                // Fresh terminal open while an old background session lingered: replace cleanly
+                // and auto-launch the default enabled coding agent if configured.
+                mTermuxService.killAllSessionsForReplacement();
+                mTermuxTerminalSessionActivityClient.addNewSession(false, null);
+                boolean autoLaunched = mAiChatManager != null
+                        && mAiChatManager.autoLaunchDefaultAgentIfNeeded(intent, getCurrentSession());
+                if (!autoLaunched) {
+                    mTermuxTerminalSessionActivityClient.handleExecuteIntent(intent);
+                }
             } else {
                 mTermuxTerminalSessionActivityClient.setCurrentSession(mTermuxTerminalSessionActivityClient.getCurrentStoredSessionOrLast());
                 mTermuxTerminalSessionActivityClient.handleExecuteIntent(intent);

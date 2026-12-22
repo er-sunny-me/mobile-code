@@ -207,7 +207,7 @@ public class SetupWizardActivity extends AppCompatActivity {
 
         btnStart.setOnClickListener(v -> {
             if (running.get()) return;
-            if (allDone()) {
+            if (allDone() || wizardCompleted) {
                 finish();
                 return;
             }
@@ -467,7 +467,10 @@ public class SetupWizardActivity extends AppCompatActivity {
         runOnUiThread(() -> adapter.refresh());
     }
 
+    private volatile boolean wizardCompleted = false;
+
     private void completeWizard(boolean full) {
+        wizardCompleted = true;
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean(KEY_SETUP_DONE, true).apply();
         runOnUiThread(() -> {
             btnStart.setText(full ? "Start coding ✓" : "Finish");
@@ -988,7 +991,7 @@ public class SetupWizardActivity extends AppCompatActivity {
                 mgr.invalidateInstallCache();
                 installed = mgr.isAgentInstalled(agent);
             }
-            if (installed || out.exit == 0) {
+            if (installed) {
                 ready++;
                 appendLog(agent.name + ": installed ✓");
                 runOnUiThread(() -> agentAdapter.setInstalled(agent.id));

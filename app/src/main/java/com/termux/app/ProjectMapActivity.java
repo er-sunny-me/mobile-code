@@ -213,10 +213,13 @@ public class ProjectMapActivity extends AppCompatActivity {
 
         int code = conn.getResponseCode();
         if (code >= 200 && code < 300) {
-            BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "utf-8"));
             StringBuilder response = new StringBuilder();
-            String line;
-            while ((line = br.readLine()) != null) response.append(line.trim());
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "utf-8"))) {
+                String line;
+                while ((line = br.readLine()) != null) response.append(line.trim());
+            } finally {
+                conn.disconnect();
+            }
             
             JSONObject jsonResponse = new JSONObject(response.toString());
             String aiContent = jsonResponse.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content");
@@ -240,13 +243,14 @@ public class ProjectMapActivity extends AppCompatActivity {
         layoutLoading.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
         
+        String safeMermaid = escapeHtml(mermaidCode);
         String html = "<!DOCTYPE html>\n" +
                 "<html>\n" +
                 "<head>\n" +
                 "  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1, maximum-scale=5.0, minimum-scale=1.0\">\n" +
                 "  <script type=\"module\">\n" +
                 "    import mermaid from 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.esm.min.mjs';\n" +
-                "    mermaid.initialize({ startOnLoad: true, theme: 'dark' });\n" +
+                "    mermaid.initialize({ startOnLoad: true, theme: 'dark', securityLevel: 'strict' });\n" +
                 "  </script>\n" +
                 "  <style>\n" +
                 "    body { background-color: #121212; color: #ffffff; margin: 0; padding: 16px; display: flex; justify-content: center; }\n" +
@@ -255,12 +259,21 @@ public class ProjectMapActivity extends AppCompatActivity {
                 "</head>\n" +
                 "<body>\n" +
                 "  <div class=\"mermaid\">\n" +
-                mermaidCode + "\n" +
+                safeMermaid + "\n" +
                 "  </div>\n" +
                 "</body>\n" +
                 "</html>";
                 
         webView.loadDataWithBaseURL(null, html, "text/html", "UTF-8", null);
+    }
+
+    private static String escapeHtml(String s) {
+        if (s == null) return "";
+        return s.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
 
     private String getBaseUrlForProvider(String provider) {

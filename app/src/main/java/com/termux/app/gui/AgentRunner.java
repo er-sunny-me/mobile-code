@@ -42,8 +42,8 @@ public class AgentRunner {
     }
 
     private final Handler main = new Handler(Looper.getMainLooper());
-    private Process process;
-    private OutputStream processStdin;
+    private volatile Process process;
+    private volatile OutputStream processStdin;
     private Thread readerThread;
     private volatile boolean cancelled;
     /**
@@ -199,7 +199,7 @@ public class AgentRunner {
             }
 
             synchronized (AgentRunner.this) {
-                if (processStdin != null) {
+                if (generation == runGeneration && processStdin != null) {
                     try {
                         processStdin.close();
                     } catch (Exception ignored) {
@@ -230,12 +230,22 @@ public class AgentRunner {
             }
             processStdin = null;
         }
-        Process p = process;
+        final Process p = process;
         process = null;
         if (p != null) {
             try {
                 p.destroy();
             } catch (Exception ignored) {
+            }
+            if (p.isAlive()) {
+                Thread killer = new Thread(() -> {
+                    try { Thread.sleep(500); } catch (InterruptedException ignored) {}
+                    if (p.isAlive()) {
+                        try { p.destroyForcibly(); } catch (Exception ignored) {}
+                    }
+                }, "agent-runner-killer");
+                killer.setDaemon(true);
+                killer.start();
             }
         }
         Thread t = readerThread;

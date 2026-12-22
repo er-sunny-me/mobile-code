@@ -263,7 +263,7 @@ def downloadBootstrap(String arch, String expectedChecksum, String version) {
 //   -PbundleWorkshop=0  (opt out: no rootfs, wizard downloads Ubuntu too)
 //   -PbundleAgents=1    (opt in: bundle agent binaries ~90MB)
 //   -PbundleBigAgents=1 (opt in: also bundle grok ~160MB + kiro ~130MB)
-//   -PbundleNodeAgents=1 (opt in: bundle Node v22 + openclaw/claude/codex/kilo/copilot for arm64)
+//   -PbundleNodeAgents=1 (opt in: bundle Node v24 + openclaw/claude/codex/kilo/copilot for arm64)
 //   -PbundleHermes=1     (opt in: bundle Hermes Agent + uv + Python 3.14 + arm64 wheels)
 //   -PbundleProotDebs=1  (opt in: bundle Termux aarch64 proot/proot-distro .debs)
 // The whole directory is git-ignored; the task re-downloads when missing.
@@ -604,7 +604,7 @@ tasks.register('downloadWorkshopBundle') {
             return proc.waitFor()
         }
 
-        // ---- Bundled Node.js v22 + npm coding CLIs + OpenClaw (arm64, offline) ----
+        // ---- Bundled Node.js v24 + npm coding CLIs + OpenClaw (arm64, offline) ----
         if (nodeAgentsEnabled) {
             try {
                 def nodeKey = "bundle.node.npm.arm64"
@@ -613,7 +613,7 @@ tasks.register('downloadWorkshopBundle') {
                 if (need(nodeKey, nodeTarDest, nodeRecorded)) {
                     def script = new File(repoRoot, "scripts/build_node_npm_bundle.py")
                     def cacheDir = new File(gradleBuildDir, "tmp/node-npm-bundle-cache")
-                    logger.lifecycle("Workshop bundle: building Node v22 + npm CLI bundle (openclaw, claude, codex, kilo, copilot) ...")
+                    logger.lifecycle("Workshop bundle: building Node v24 + npm CLI bundle (openclaw, claude, codex, kilo, copilot) ...")
                     def exitCode = runPythonBundler(script, nodeTarDest, cacheDir)
                     if (exitCode == 0 && nodeTarDest.exists()) {
                         manifest.setProperty(nodeKey + ".file", "agents/arm64/node-npm-arm64.tar.bin")

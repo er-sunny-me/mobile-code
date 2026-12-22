@@ -137,18 +137,19 @@ public class OpenCodeLink {
     }
 
     // ---- Server process state (shared across activities) ----
-    private static Process serverProcess;
-    private static String serverWorkspace;
+    private static volatile Process serverProcess;
+    private static volatile String serverWorkspace;
     private static volatile boolean serverUp;
     private static volatile long lastHealthOkMs;
 
     // ---- Session state ----
-    private static String sessionId;
-    private static String sessionWorkspace;
+    private static volatile String sessionId;
+    private static volatile String sessionWorkspace;
 
     // ---- Adopted-history state (per OpenCodeLink instance = per chat) ----
     /** Server message ids already delivered via {@link Listener#onHistory}. */
-    private final java.util.Set<String> historyShownIds = new java.util.HashSet<>();
+    private final java.util.Set<String> historyShownIds =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<>());
     /** Session the shown-id set belongs to; a different session resets it. */
     private String historySessionId;
 
@@ -321,9 +322,17 @@ public class OpenCodeLink {
      * adopt sessions from).
      */
     static String buildTerminalCommand(String sessionId) {
+        String v2Cmd = "opencode";
+        if (sessionId != null && !sessionId.isEmpty()) {
+            v2Cmd += " --session " + sessionId;
+        }
         return "export PATH=\"$HOME/.local/bin:$HOME/.opencode/bin:/usr/local/bin:$PATH\" && "
+                + "if opencode --help 2>&1 | grep -q -- '--server'; then "
+                + v2Cmd
+                + "; else "
                 + buildEnsureServerShell()
-                + "; " + buildAttachCommand(sessionId);
+                + "; " + buildAttachCommand(sessionId)
+                + "; fi";
     }
 
     /**
@@ -390,6 +399,11 @@ public class OpenCodeLink {
         drain.setDaemon(true);
         drain.start();
         return true;
+    }
+
+    /** Stop the shared app-owned OpenCode server, if running. */
+    public static synchronized void stopServer() {
+        killServerLocked();
     }
 
     private static synchronized void killServerLocked() {

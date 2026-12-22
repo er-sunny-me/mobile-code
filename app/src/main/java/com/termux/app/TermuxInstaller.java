@@ -262,14 +262,14 @@ public final class TermuxInstaller {
 
                 } finally {
                     // Release the install guard and run any callbacks queued by
-                    // concurrent setupBootstrapIfNeeded callers (success only).
+                    // concurrent setupBootstrapIfNeeded callers.
                     sInstallInProgress.set(false);
                     final java.util.List<Runnable> pending;
                     synchronized (sPendingCallbacks) {
                         pending = new java.util.ArrayList<>(sPendingCallbacks);
                         sPendingCallbacks.clear();
                     }
-                    if (installSucceeded && !pending.isEmpty()) {
+                    if (!pending.isEmpty()) {
                         activity.runOnUiThread(() -> {
                             for (Runnable queued : pending) {
                                 try {

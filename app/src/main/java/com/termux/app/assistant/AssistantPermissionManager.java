@@ -364,9 +364,11 @@ public class AssistantPermissionManager {
         }
     }
 
-    public void recordAudit(String scope, String action, String decision) {
+    public synchronized void recordAudit(String scope, String action, String decision) {
         String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
-        String line = stamp + " | " + decision.toUpperCase(Locale.US) + " | " + scope + " | " + action;
+        String line = stamp + " | " + sanitizeAuditField(decision).toUpperCase(Locale.US)
+                + " | " + sanitizeAuditField(scope)
+                + " | " + sanitizeAuditField(action);
         List<String> lines = readAuditLines();
         lines.add(line);
         if (lines.size() > MAX_AUDIT_LINES) {
@@ -377,6 +379,11 @@ public class AssistantPermissionManager {
             sb.append(l).append('\n');
         }
         writeSmallFile(getAuditLogFile(), sb.toString());
+    }
+
+    private static String sanitizeAuditField(String value) {
+        if (value == null) return "";
+        return value.replace('\r', ' ').replace('\n', ' ').replace('|', '/').trim();
     }
 
     public List<String> readAuditLines() {

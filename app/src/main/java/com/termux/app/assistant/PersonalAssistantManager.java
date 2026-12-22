@@ -391,7 +391,9 @@ public class PersonalAssistantManager {
         }
         if (!replaced) next.add(updated);
 
-        prefs.edit().putString(KEY_CUSTOM_ASSISTANTS_JSON, serializeCustomEngines(next)).apply();
+        String serialized = serializeCustomEngines(next);
+        prefs.edit().putString(KEY_CUSTOM_ASSISTANTS_JSON, serialized).apply();
+        writeCustomEnginesToDisk(serialized);
         setActiveEngine(id);
         return updated;
     }
@@ -406,12 +408,30 @@ public class PersonalAssistantManager {
             else next.add(e);
         }
         if (!removed) return false;
-        prefs.edit().putString(KEY_CUSTOM_ASSISTANTS_JSON, serializeCustomEngines(next)).apply();
+        String serialized = serializeCustomEngines(next);
+        prefs.edit().putString(KEY_CUSTOM_ASSISTANTS_JSON, serialized).apply();
+        writeCustomEnginesToDisk(serialized);
         if (id.equals(prefs.getString(KEY_ACTIVE_ASSISTANT, ""))) {
             setActiveEngine(BUILT_IN_ENGINES[0].id);
         }
         syncTerminalRegistrationIfEnabled();
         return true;
+    }
+
+    private void writeCustomEnginesToDisk(String serialized) {
+        long maxMtime = -1L;
+        File primary = new File(TermuxConstants.TERMUX_HOME_DIR_PATH, ".xyzide/custom_assistants.json");
+        writeSmallText(primary, serialized);
+        if (primary.isFile()) maxMtime = primary.lastModified();
+        for (File f : CLIAgentManager.getCandidateXyzideFiles("custom_assistants.json")) {
+            if (f.isFile() && !f.equals(primary)) {
+                writeSmallText(f, serialized);
+                if (f.lastModified() > maxMtime) maxMtime = f.lastModified();
+            }
+        }
+        if (maxMtime >= 0) {
+            prefs.edit().putLong(KEY_CUSTOM_ASSISTANTS_MTIME, maxMtime).apply();
+        }
     }
 
     public boolean isEngineInstalled(AssistantEngine engine) {
@@ -1107,7 +1127,7 @@ public class PersonalAssistantManager {
                 + "    q=$(printf '%s' \"$*\" | sed 's/ /%20/g')\n"
                 + "    if [ -n \"$q\" ]; then call_bridge GET \"/apps?q=$q\"; else call_bridge GET /apps; fi ; echo '' ;;\n"
                 + "  engines)\n"
-                + "    echo 'Built-in Personal Assistants: openclaw (OpenClaw), hermes (Hermes Agent), nod (Nod n8n-io/nod)'\n"
+                + "    echo 'Built-in Personal Assistants: openclaw, hermes, nod, rakazo, openmausbot, openhuman'\n"
                 + "    if [ -f \"$CUSTOM_PA_FILE\" ]; then cat \"$CUSTOM_PA_FILE\"; echo ''; fi ;;\n"
                 + "  register-engine|install-engine)\n"
                 + "    name=\"\" start=\"\" install_cmd=\"\" bin=\"\" desc=\"Custom Personal AI Assistant\" emoji=\"🤖\"\n"
@@ -1162,7 +1182,7 @@ public class PersonalAssistantManager {
                 + "try: d = json.load(open(path, 'r', encoding='utf-8'))\n"
                 + "except Exception: d = {'profile':'balanced','scopes':{}}\n"
                 + "scopes = d.setdefault('scopes', {})\n"
-                + "all_s = ['shell','files','browser','intents','notifications','clipboard','memory','background']\n"
+                + "all_s = ['shell','files','browser','intents','notifications','clipboard','memory','accessibility','background']\n"
                 + "i = 0; req_scope = None; req_mode = None\n"
                 + "while i + 1 < len(args):\n"
                 + "    k, v = args[i], args[i+1]; i += 2\n"
@@ -1259,10 +1279,10 @@ public class PersonalAssistantManager {
                 + "        done\n"
                 + "        ;;\n"
                 + "      logs)\n"
-                + "        b=\"${1:-}\"; n=\"${2:-80}\"; [ -n \"$b\" ] && [ -f \"$JOBS_DIR/$b.log\" ] && tail -n \"$n\" \"$JOBS_DIR/$b.log\" || echo 'Log not found.'\n"
+                + "        b=$(printf '%s' \"${1:-}\" | sed 's/[^a-zA-Z0-9_-]//g'); n=\"${2:-80}\"; [ -n \"$b\" ] && [ -f \"$JOBS_DIR/$b.log\" ] && tail -n \"$n\" \"$JOBS_DIR/$b.log\" || echo 'Log not found.'\n"
                 + "        ;;\n"
                 + "      stop)\n"
-                + "        b=\"${1:-}\"; pid=$(cat \"$JOBS_DIR/$b.pid\" 2>/dev/null || true)\n"
+                + "        b=$(printf '%s' \"${1:-}\" | sed 's/[^a-zA-Z0-9_-]//g'); pid=$([ -n \"$b\" ] && cat \"$JOBS_DIR/$b.pid\" 2>/dev/null || true)\n"
                 + "        [ -n \"$pid\" ] && kill \"$pid\" 2>/dev/null && echo \"Stopped $b ($pid)\" || echo \"Not running: $b\"\n"
                 + "        ;;\n"
                 + "      *) echo 'Usage: xyzide-assist bg <run|list|logs|stop>' ;;\n"

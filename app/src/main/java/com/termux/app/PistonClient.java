@@ -42,6 +42,8 @@ public class PistonClient {
                 URL url = new URL(API_URL);
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(20000);
                 conn.setRequestProperty("Content-Type", "application/json");
                 conn.setDoOutput(true);
 
@@ -51,13 +53,15 @@ public class PistonClient {
                 }
 
                 int codeResponse = conn.getResponseCode();
-                BufferedReader br = new BufferedReader(new InputStreamReader(
-                        (codeResponse >= 200 && codeResponse < 300) ? conn.getInputStream() : conn.getErrorStream(), "utf-8"));
-
                 StringBuilder response = new StringBuilder();
-                String responseLine;
-                while ((responseLine = br.readLine()) != null) {
-                    response.append(responseLine.trim());
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(
+                        (codeResponse >= 200 && codeResponse < 300) ? conn.getInputStream() : conn.getErrorStream(), "utf-8"))) {
+                    String responseLine;
+                    while ((responseLine = br.readLine()) != null) {
+                        response.append(responseLine.trim());
+                    }
+                } finally {
+                    conn.disconnect();
                 }
 
                 if (codeResponse >= 200 && codeResponse < 300) {
