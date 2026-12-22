@@ -48,6 +48,11 @@
         app:layout="@layout/preference_vsc_item"/>
 
     <Preference
+        app:key="backup_sync"
+        app:title="Backup &amp; Sync"
+        app:summary="Phone aur laptop ke beech code + context switch karo (free, apne GitHub par)"/>
+
+    <Preference
         app:key="setup_wizard"
         app:icon="@drawable/ic_linux_distro"
         app:title="@string/setup_wizard_title"

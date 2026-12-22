@@ -169,6 +169,10 @@
             android:label="@string/title_activity_termux_settings"
             android:theme="@style/Theme.TermuxApp.DayNight.NoActionBar" />
         <activity
+            android:name=".app.activities.BackupSyncActivity"
+            android:exported="false"
+            android:label="Backup &amp; Sync" />
+        <activity
             android:name="com.termux.app.database.DatabaseViewerActivity"
             android:label="Database Explorer"
             android:theme="@style/Theme.AppCompat.DayNight.NoActionBar" />

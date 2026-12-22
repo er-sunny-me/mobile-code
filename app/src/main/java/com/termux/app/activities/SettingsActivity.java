@@ -78,6 +78,7 @@ public class SettingsActivity extends AppCompatActivity {
                     configureTermuxWidgetPreference(context);
                     configureAssistantAndAgentsPreferences();
                     configureSyncWorkshopPreference(context);
+                    configureBackupSyncPreference(context);
                     configureSetupWizardPreference(context);
                     configureAboutPreference(context);
                     configureDonatePreference(context);
@@ -159,6 +160,20 @@ public class SettingsActivity extends AppCompatActivity {
                                 getActivity().startActivity(new android.content.Intent(
                                         getActivity(),
                                         com.termux.app.assistant.PersonalAssistantActivity.class)));
+                    }
+                    return true;
+                });
+            }
+        }
+
+        private void configureBackupSyncPreference(@NonNull Context context) {
+            Preference backupPreference = findPreference("backup_sync");
+            if (backupPreference != null) {
+                backupPreference.setOnPreferenceClickListener(preference -> {
+                    if (getActivity() != null) {
+                        getActivity().runOnUiThread(() ->
+                            getActivity().startActivity(new android.content.Intent(
+                                getActivity(), BackupSyncActivity.class)));
                     }
                     return true;
                 });

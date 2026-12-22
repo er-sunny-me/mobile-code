@@ -1136,6 +1136,21 @@ public class SetupWizardActivity extends AppCompatActivity {
         }
     }
 
+    /** apt config that keeps existing conffiles without asking. Returns its path. */
+    private String writeAptNoPromptConfig() {
+        try {
+            File conf = new File(TermuxConstants.TERMUX_PREFIX_DIR_PATH, "etc/apt-xyzide.conf");
+            conf.getParentFile().mkdirs();
+            try (java.io.FileWriter w = new java.io.FileWriter(conf)) {
+                w.write("Dpkg::Options { \"--force-confold\"; }\n");
+                w.write("APT::Get::Assume-Yes \"true\";\n");
+            }
+            return conf.getAbsolutePath();
+        } catch (Exception e) {
+            return "/dev/null";
+        }
+    }
+
     /** Run a command in native Termux bash and stream every line into the log box. */
     private ShellResult execTermux(String command, String cwd) {
         ShellResult result = new ShellResult();
@@ -1172,9 +1187,17 @@ public class SetupWizardActivity extends AppCompatActivity {
             // (the ncurses breakage above). pkg skips re-selection entirely when
             // this is set and a current mirror exists (pkg script, termux-tools).
             pb.environment().put("TERMUX_PKG_NO_MIRROR_SELECT", "1");
+            // Log box has no keyboard: never let apt/dpkg ask a question.
+            // noninteractive + force-confold keeps existing config files
+            // (e.g. openssl.cnf) instead of hanging on the Y/N prompt.
+            pb.environment().put("DEBIAN_FRONTEND", "noninteractive");
+            pb.environment().put("APT_CONFIG", writeAptNoPromptConfig());
             pb.redirectErrorStream(true);
             Process process = pb.start();
             currentProcess = process;
+            // Close stdin: any prompt that still appears reads EOF and
+            // takes its default instead of hanging forever.
+            try { process.getOutputStream().close(); } catch (Exception ignored) {}
             try (BufferedReader reader = new BufferedReader(
                     new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
                 String line;
